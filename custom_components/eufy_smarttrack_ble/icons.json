@@ -1,0 +1,10 @@
+{
+  "services": {
+    "ring": {
+      "service": "mdi:bell-ring"
+    },
+    "stop_ring": {
+      "service": "mdi:bell-off"
+    }
+  }
+}

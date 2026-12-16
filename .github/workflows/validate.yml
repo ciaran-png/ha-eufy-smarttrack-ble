@@ -1,0 +1,44 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-and-privacy-audit:
+    name: Tests and privacy audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant test harness
+        run: pip install -r requirements_test.txt
+      - name: Install the Bluetooth stack pinned by that Home Assistant release
+        run: pip install $(python scripts/ha_bluetooth_requirements.py)
+      - name: Run unit and integration tests
+        run: pytest -v
+      - name: Run no-secrets & metadata audit
+        run: python3 scripts/audit_no_secrets.py
+
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration

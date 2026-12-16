@@ -1,0 +1,26 @@
+# Never commit raw captures, PacketLogger traces, firmware or secrets
+.local-*
+*capture*/
+*.pklg
+*.pcap
+*.pcapng
+*.btsnoop
+*.nfc
+*.bin
+*.elf
+*.hex
+*.pem
+*.crt
+*.key
+*.log
+*.jsonl
+*secret*
+!scripts/audit_no_secrets.py
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/

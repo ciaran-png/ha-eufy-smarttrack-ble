@@ -1,0 +1,145 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This SmartTrack Link is already configured.",
+      "already_in_progress": "Setup for this SmartTrack Link is already in progress.",
+      "not_supported": "This Bluetooth device is not a eufy Security SmartTrack Link (T87B0)."
+    },
+    "error": {
+      "invalid_mac": "Enter a 12-digit Bluetooth MAC address, for example AA:BB:CC:DD:EE:FF."
+    },
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "data": {
+          "name": "Display name"
+        },
+        "description": "Add **{name}** to Home Assistant? Everything runs over local Bluetooth: no eufy account, no cloud and no key. The tag is only connected to when you ring it or refresh its battery."
+      },
+      "manual": {
+        "data": {
+          "address": "Bluetooth MAC address",
+          "name": "Display name (optional)"
+        },
+        "data_description": {
+          "address": "The tag's own address, as shown by a Bluetooth scanner app or an ESPHome proxy log. Colons, hyphens or no separators are all accepted."
+        },
+        "description": "An idle paired tag sends empty primary advertisements to save its coin cell, so passive-only scanners cannot recognise it automatically. Enter its Bluetooth MAC address and it is added straight away, even while it sleeps."
+      },
+      "user": {
+        "data": {
+          "address": "Tag",
+          "name": "Display name (optional)"
+        },
+        "description": "Select a discovered SmartTrack Link, or choose to enter a MAC address for a tag that is already paired."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "battery_low": {
+        "name": "Battery Low"
+      }
+    },
+    "button": {
+      "refresh_telemetry": {
+        "name": "Refresh Telemetry"
+      },
+      "ring": {
+        "name": "Ring Tag"
+      },
+      "stop_ring": {
+        "name": "Stop Ring"
+      }
+    },
+    "event": {
+      "button": {
+        "name": "Button",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "double_press": "Double press"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "ring_duration": {
+        "name": "Ring Duration"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "battery_level": {
+        "name": "Battery Level",
+        "state": {
+          "critical": "Critical",
+          "full": "Full",
+          "low": "Low",
+          "medium": "Medium"
+        }
+      },
+      "button_press_count": {
+        "name": "Button Press Count"
+      },
+      "last_button_press": {
+        "name": "Last Button Press"
+      },
+      "nearest_scanner": {
+        "name": "Nearest Scanner"
+      },
+      "rssi": {
+        "name": "Signal Strength"
+      },
+      "tx_power": {
+        "name": "TX Power"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Bluetooth command to {name} failed: {error}"
+    },
+    "device_not_found": {
+      "message": "Device {device_id} is not a SmartTrack Link managed by this integration."
+    },
+    "entry_not_loaded": {
+      "message": "{name} is not loaded."
+    },
+    "tag_not_reachable": {
+      "message": "{name} is not in range of a connectable Bluetooth adapter or proxy."
+    },
+    "unloading": {
+      "message": "The integration is unloading."
+    }
+  },
+  "services": {
+    "ring": {
+      "description": "Rings the tag's buzzer over local Bluetooth.",
+      "fields": {
+        "device_id": {
+          "description": "The SmartTrack Link tags to ring.",
+          "name": "Tag"
+        },
+        "duration": {
+          "description": "Seconds to ring before stopping automatically. 0 lets the tag play its built-in cycle. Defaults to the tag's Ring Duration setting.",
+          "name": "Duration"
+        }
+      },
+      "name": "Ring tag"
+    },
+    "stop_ring": {
+      "description": "Stops the tag's buzzer.",
+      "fields": {
+        "device_id": {
+          "description": "The SmartTrack Link tags to silence.",
+          "name": "Tag"
+        }
+      },
+      "name": "Stop ring"
+    }
+  }
+}

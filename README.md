@@ -1,0 +1,280 @@
+<h1 align="center">eufy SmartTrack BLE — Local Bluetooth for Home Assistant</h1>
+
+<p align="center">
+  <b>Ring your keys, read the battery and react to the tag's button, entirely over local Bluetooth.</b><br>
+  <sub>eufy Security SmartTrack Link (<code>T87B0</code>) · No cloud · No eufy account · No key or serial number · Works with Home Assistant Bluetooth adapters and ESPHome Bluetooth proxies</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/hacs/integration"><img alt="HACS: Custom" src="https://img.shields.io/badge/HACS-Custom-41BDF5"></a>
+  <a href="https://github.com/ciaran-png/ha-eufy-smarttrack-ble/actions/workflows/validate.yml"><img alt="Hassfest" src="https://img.shields.io/github/actions/workflow/status/ciaran-png/ha-eufy-smarttrack-ble/validate.yml?branch=main&label=hassfest"></a>
+  <a href="https://github.com/ciaran-png/ha-eufy-smarttrack-ble/actions/workflows/validate.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/ciaran-png/ha-eufy-smarttrack-ble/validate.yml?branch=main&label=tests"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
+</p>
+
+![eufy SmartTrack Link Live in Home Assistant](docs/images/home-assistant-live.png)
+
+## Why This Exists
+
+The SmartTrack Link has been on sale for about three years. It is a good little tracker: a replaceable CR2032, a loud buzzer, a button on the front. But in all that time the way to use it has been the vendor app and a cloud account, and as far as we could find, nothing let Home Assistant talk to the tag directly over Bluetooth.
+
+This integration closes that gap. It speaks the tag's own Bluetooth protocol, worked out from the author's own hardware and written down in [`docs/protocol-spec.md`](docs/protocol-spec.md):
+
+- **No cloud and no subscription.** Nothing leaves your network, and it keeps working with the internet unplugged.
+- **No account, key or serial number.** Ringing the tag and reading its battery need none of them.
+- **The button works with no connection at all.** A double-tap is picked up passively from the air.
+- **Kind to the coin cell.** The tag is only connected to when you ring it or when its battery is read, about twice a day.
+
+## Supported Hardware
+
+| Product | Model | SKU | FCC ID | Tested firmware | Status |
+|---|---|---|---|---|---|
+| eufy Security SmartTrack Link | `T87B0` | `E87B0011` (2-pack `E87B0011-4`) | `2AOKB-T87B0` | `2.6.4` | Supported |
+
+You also need a Bluetooth radio Home Assistant can use: a local adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html). Ringing and battery reads need one that allows **active connections**. Presence and the button work through any scanner, passive ones included.
+
+Other eufy trackers (SmartTrack Card and others) are not supported. If you own one and want to help, open an issue.
+
+## Features
+
+| | |
+|---|---|
+| **Ring Tag / Stop Ring** | Starts and stops the buzzer. Ring stops by itself after the configured duration. |
+| **Button events** | One `double_press` event per double-tap of the tag's button, with no connection made. |
+| **Battery** | The tag's own four-step battery state, plus a low-battery binary sensor. |
+| **Presence** | A `device_tracker` that is `home` while any of your scanners hears the tag. |
+| **Nearest scanner** | Which adapter or proxy currently hears the tag best, as a rough room hint. |
+| **Survives restarts** | Battery, firmware, button count and settings are restored from disk without waking the tag. |
+| **Diagnostics** | Downloadable diagnostics with every address redacted. |
+
+## Entities
+
+Entity IDs below assume a tag named **Keys**.
+
+| Entity | Type | Details |
+|---|---|---|
+| `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`) |
+| `button.keys_stop_ring` | Button | Silences the buzzer (`mdi:bell-off`) |
+| `button.keys_refresh_telemetry` | Button · diagnostic | Reads battery, firmware and TX power now (`mdi:refresh`) |
+| `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle |
+| `event.keys_button` | Event · `button` | Event type `double_press`; attribute `press_count` |
+| `sensor.keys_battery` | Sensor · `battery` | `100`, `60`, `25` or `5` % (see the note below) |
+| `sensor.keys_battery_level` | Sensor · `enum` | `full`, `medium`, `low`, `critical` |
+| `binary_sensor.keys_battery_low` | Binary sensor · `battery` | On at `low` or `critical` |
+| `sensor.keys_nearest_scanner` | Sensor | Name of the adapter or proxy that hears the tag |
+| `sensor.keys_last_button_press` | Sensor · `timestamp` | When the button was last double-tapped |
+| `sensor.keys_button_press_count` | Sensor · `total_increasing` | Double-taps counted since the tag was added |
+| `sensor.keys_signal_strength` | Sensor · diagnostic | RSSI in dBm |
+| `sensor.keys_tx_power` | Sensor · diagnostic | The tag's transmit power in dBm |
+| `device_tracker.keys` | Device tracker · `bluetooth_le` | `home` if heard in the last 15 minutes, otherwise `not_home` |
+
+The tag reports its battery as one of four states, not as a percentage. The **Battery** sensor maps them to `100 / 60 / 25 / 5` so battery cards and low-battery automations work; **Battery Level** shows what the tag actually said.
+
+### Services
+
+| Service | Fields | What it does |
+|---|---|---|
+| `eufy_smarttrack_ble.ring` | `device_id`, optional `duration` (`0`–`30` s) | Rings one or more tags. `duration` overrides the tag's Ring Duration for that call. |
+| `eufy_smarttrack_ble.stop_ring` | `device_id` | Stops the buzzer and cancels any pending automatic stop. |
+
+## How Passive Double-Tap "Find Phone" Works Under the Hood
+
+The vendor app uses a double-tap of the tag's button to make your phone ring. The tag does not send that over a connection. It shouts it into the air, and anyone listening can hear it:
+
+1. For **15 seconds** after a double-tap the tag transmits a fast burst of advertisements, one roughly every 150 ms, about 96 packets in all.
+2. The burst does not come from the tag's normal address. It comes from a second address derived from it, **`ADDR_BASE + 0x010101`**: each of the three low bytes is incremented by one, wrapping at `0xFF` with no carry.
+
+   ```text
+   tag address      AA:BB:CC:DD:EE:FF
+   button address   AA:BB:CC:DE:EF:00
+   ```
+
+3. Each packet is an Apple iBeacon (company ID `0x004C`) with UUID `5f848136-ed6f-12e1-91d8-0b73d5de6570`, major `0x0102`, minor `0x0304`. Phones use it to wake the vendor app in the background.
+
+Home Assistant's scanners and ESPHome proxies see that burst like any other advertisement, so this integration listens for it. There is no connection and no extra drain on the tag, because the tag sends the burst whether or not anyone is listening.
+
+Two details make it dependable:
+
+- **One event per double-tap.** All ~96 packets collapse into a single `double_press`. A new press is counted once 16 seconds have passed since the burst began, or after 12 seconds of silence — wide enough that multi-second scan gaps on Wi-Fi proxies never split one burst into two events.
+- **Repeat presses are not lost.** Every burst is byte-for-byte identical, and Home Assistant's Bluetooth stack only notifies integrations when an advertisement *changes*. Left alone, it would report the first double-tap and stay silent for later ones. The integration therefore also reads the Bluetooth stack's advertisement history every two seconds, and clears the button address from that history once a burst ends, so the next double-tap is reported on its very first packet.
+
+## Quick Start
+
+### 1. Install
+
+**HACS (recommended)**
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-eufy-smarttrack-ble&category=integration)
+
+1. Open **HACS → ⋮ → Custom repositories**.
+2. Add `https://github.com/ciaran-png/ha-eufy-smarttrack-ble` with type **Integration**, then **Download**.
+3. Restart Home Assistant.
+
+**Manual**
+
+Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/custom_components/` folder and restart.
+
+### 2. Add your tag
+
+**Active Bluetooth scanners discover both unpaired and already-paired tags automatically.** Unpaired tags advertise `T87B0_XXXX` and Find My service data continuously during their 3-minute pairing window; already-paired tags send empty primary advertisements to save power, but still answer active `SCAN_REQ` probes with `T87B0_XXXX` and appear under **Settings → Devices & services → Discovered**.
+
+**If your scanners are passive-only, add the tag by address.** Go to **Settings → Devices & services → Add integration → eufy SmartTrack BLE**, choose **Enter MAC address manually**, and type the tag's Bluetooth address. Any common format works (`AA:BB:CC:DD:EE:FF`, `AA-BB-CC-DD-EE-FF`, `aabbccddeeff`). The tag is added immediately, even if it is asleep or out of range.
+
+To find the address, use a scanner app such as nRF Connect on Android, or watch an ESPHome proxy's log and look for the `T87B0_XXXX` name. iPhones hide Bluetooth addresses, so use Android or a proxy.
+
+Give the tag a short name like **Keys**. The entity IDs are built from it.
+
+### 3. Try it
+
+Press **Ring Tag** on the device page. The tag should start chiming within a couple of seconds and stop after five. Then double-tap the tag's button and watch **Button** fire.
+
+## Automation Examples
+
+### Ring your keys from a dashboard button or a voice command
+
+```yaml
+script:
+  find_my_keys:
+    alias: "Find my keys"
+    sequence:
+      - action: button.press
+        target:
+          entity_id: button.keys_ring_tag
+```
+
+Or pick the ring length per call with the service:
+
+```yaml
+action: eufy_smarttrack_ble.ring
+data:
+  device_id: "{{ device_id('button.keys_ring_tag') }}"
+  duration: 15
+```
+
+### Double-tap the tag to do anything
+
+```yaml
+automation:
+  - alias: "Keys button: toggle the hallway light"
+    triggers:
+      - trigger: state
+        entity_id: event.keys_button
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.attributes.event_type == 'double_press' }}"
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.hallway
+```
+
+### Double-tap the tag to find your phone
+
+```yaml
+automation:
+  - alias: "Keys button: ring my phone"
+    triggers:
+      - trigger: state
+        entity_id: event.keys_button
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "Found you"
+          message: "Your keys are looking for this phone."
+          data:
+            ttl: 0
+            priority: high
+            channel: alarm_stream
+```
+
+### Remind me if I leave without my keys
+
+```yaml
+automation:
+  - alias: "Left home without keys"
+    triggers:
+      - trigger: state
+        entity_id: person.me
+        from: "home"
+    conditions:
+      - condition: state
+        entity_id: device_tracker.keys
+        state: "home"
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          message: >-
+            Your keys are still at home, last heard near
+            {{ states('sensor.keys_nearest_scanner') }}.
+```
+
+### Tell me when the coin cell needs replacing
+
+```yaml
+automation:
+  - alias: "Keys tag battery low"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.keys_battery_low
+        to: "on"
+    actions:
+      - action: notify.persistent_notification
+        data:
+          message: "The Keys tag battery is {{ states('sensor.keys_battery_level') }}. Time for a new CR2032."
+```
+
+## Coin-Cell Battery Stewardship
+
+The tag runs on one CR2032, and this integration is built to leave it alone:
+
+- **Listening costs the tag nothing.** Presence, signal strength, the nearest scanner and button events all come from advertisements the tag sends anyway.
+- **Connections are short and rare.** Each one connects, does one job and disconnects, so the tag drops straight back to low-power advertising.
+- **Battery is read lazily.** Once when the tag is first heard, then at most every 12 hours. A failed attempt backs off instead of retrying on every advertisement.
+- **Ringing refreshes the battery for free.** Every ring start reads battery, firmware and TX power right after starting the chime on the connection it already has, which pushes the next scheduled read back (stop-ring skips redundant reads so automatic stops stay fast).
+- **State is restored from disk.** Restarting Home Assistant does not wake the tag.
+
+What you can do:
+
+- Keep **Ring Duration** short. The buzzer is by far the biggest drain, and a ring with an automatic stop uses two connections (start, then stop).
+- Do not put **Refresh Telemetry** or **Ring Tag** on a fast timer. Each press is a connection.
+- Replace the cell when **Battery Low** turns on. At `critical` the buzzer may be too weak to hear.
+
+## Good to Know
+
+- **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames use a model-wide static cipher key (proven by pre- and post-`0x0022` `0x0029` ciphertext invariance and standalone `0x0001 + 0x00E4` execution without session negotiation); this also means any Bluetooth central within radio range can trigger the chime on a `T87B0` running `2.6.4`. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
+- **The button burst was observed on tags that had been set up in the vendor app once.** A tag that has never been paired has not been characterised.
+- **Ring stops a little after the configured duration.** The stop is a second connection, which adds a second or two.
+- **`home` means "within Bluetooth range of one of your scanners".** A tag heard through a wall by a single proxy can flicker; add a proxy or use the 15-minute window as your debounce.
+- **Home Assistant's iBeacon Tracker may notice the button burst** and offer it as a separate beacon. It is the same double-tap; ignore that discovery.
+- **Nothing on the tag is changed.** The integration does not pair, bind, rename or update it, so the tag keeps working with the vendor app.
+
+Enable debug logging when reporting a problem:
+
+```yaml
+logger:
+  logs:
+    custom_components.eufy_smarttrack_ble: debug
+```
+
+## Wire Protocol
+
+Everything this integration knows about the tag is written down in [`docs/protocol-spec.md`](docs/protocol-spec.md): advertising behaviour and addressing, the GATT table, the `FF09` frame format with its XOR-8 checksum, and the ring and stop sequence. [`protocol.py`](custom_components/eufy_smarttrack_ble/protocol.py) implements it in plain Python with no Home Assistant imports, so it is easy to reuse.
+
+## Development
+
+```bash
+pip install -r requirements_test.txt
+pip install $(python scripts/ha_bluetooth_requirements.py)
+pytest -v
+python3 scripts/audit_no_secrets.py
+```
+
+The tests run a real Home Assistant core with its real Bluetooth manager against a scripted fake tag. Every address, name and payload in the suite is synthetic. `scripts/audit_no_secrets.py` fails the build if a real MAC address, key, private IP address, home path or image metadata gets into the repository, and `scripts/generate_brand_assets.py` redraws the icon and logo.
+
+## License & Legal Notice
+
+Released under the [MIT License](LICENSE).
+
+- **Interoperability notice (17 U.S.C. § 1201(f)).** This is an independent implementation, written from observation of the author's own hardware, for the sole purpose of making user-owned tags interoperate with Home Assistant. It contains no vendor source code, firmware, account credentials or encryption keys.
+- **Trademarks.** *eufy*, *eufy Security* and *SmartTrack* are trademarks of Anker Innovations Limited. *Apple*, *Find My*, *AirTag* and *iBeacon* are trademarks of Apple Inc. The *Bluetooth* word mark is a trademark of Bluetooth SIG, Inc. This project is a community integration and is not affiliated with, endorsed by or sponsored by any of them. The brand artwork in this repository is original and contains no vendor logos.
+- **No warranty.** Provided as is. This is not a safety or anti-theft product.

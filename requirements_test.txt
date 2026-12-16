@@ -1,0 +1,4 @@
+# Test harness. This pulls in the matching Home Assistant core release.
+# The Bluetooth stack pins for that release are installed afterwards with
+#   pip install $(python scripts/ha_bluetooth_requirements.py)
+pytest-homeassistant-custom-component

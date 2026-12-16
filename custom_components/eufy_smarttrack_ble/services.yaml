@@ -1,0 +1,27 @@
+ring:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: eufy_smarttrack_ble
+          multiple: true
+    duration:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 0
+          max: 30
+          step: 1
+          unit_of_measurement: s
+          mode: slider
+
+stop_ring:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: eufy_smarttrack_ble
+          multiple: true

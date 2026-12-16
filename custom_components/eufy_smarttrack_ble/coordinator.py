@@ -1,0 +1,708 @@
+"""Passive BLE tracking plus short connect-act-disconnect GATT sessions."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import contextlib
+import datetime as dt
+from datetime import timedelta
+import logging
+import re
+import time
+from typing import Any
+
+from bleak import BleakClient
+from bleak.exc import BleakError
+from bleak_retry_connector import establish_connection
+from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    BUTTON_POLL_INTERVAL_SECONDS,
+    CACHE_REFRESH_INTERVAL_SECONDS,
+    CONF_LOCAL_NAME,
+    CONNECT_MAX_ATTEMPTS,
+    CONNECT_TIMEOUT_SECONDS,
+    DEFAULT_NAME,
+    DISCONNECT_TIMEOUT_SECONDS,
+    DOMAIN,
+    EVENT_DOUBLE_PRESS,
+    GATT_SESSION_TIMEOUT_SECONDS,
+    HISTORY_CLEAR_IDLE_SECONDS,
+    PRESENCE_TIMEOUT_SECONDS,
+    REPLY_TIMEOUT_SECONDS,
+    STORAGE_VERSION,
+    TELEMETRY_FRESH_ADVERT_SECONDS,
+    TELEMETRY_POLL_INTERVAL_SECONDS,
+    TELEMETRY_READ_BUDGET_SECONDS,
+    TELEMETRY_RETRY_BACKOFF_MAX_SECONDS,
+    TELEMETRY_RETRY_BACKOFF_SECONDS,
+)
+from .models import SmartTrackState, clamp_ring_duration
+from .protocol import (
+    BURST_GAP_SECONDS,
+    BURST_WINDOW_SECONDS,
+    CMD_CONNECT,
+    CMD_RING,
+    LOCAL_NAME_PREFIX,
+    RING_START_PAYLOAD,
+    RING_STOP_PAYLOAD,
+    UUID_CHAR_BATTERY,
+    UUID_CHAR_FIRMWARE,
+    UUID_CHAR_MANUFACTURER,
+    UUID_CHAR_MODEL,
+    UUID_CHAR_TX_POWER,
+    UUID_COMMAND_PIPE,
+    BurstDebouncer,
+    Frame,
+    FrameAssembler,
+    SmartTrackProtocolError,
+    build_connect_frame,
+    build_frame,
+    decode_ascii,
+    decode_battery_state,
+    decode_firmware,
+    decode_tx_power,
+    derive_button_address,
+    is_find_phone_advertisement,
+    normalize_mac,
+    reply_cmd,
+)
+
+_LOGGER = logging.getLogger(__name__)
+_TRAILING_MAC_RE = re.compile(r"\s*\((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\)\s*$")
+
+type ButtonListener = Callable[[str], None]
+
+
+def scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | None:
+    """Return the name of the adapter or proxy that heard the tag.
+
+    Home Assistant names scanners like ``Kitchen Proxy (AA:BB:CC:DD:EE:FF)``;
+    the trailing address is dropped. Falls back to the raw source id.
+    """
+    if not source:
+        return None
+    scanner = bluetooth.async_scanner_by_source(hass, source)
+    name = getattr(scanner, "name", None) if scanner is not None else None
+    if name:
+        cleaned = _TRAILING_MAC_RE.sub("", str(name)).strip()
+        if cleaned:
+            return cleaned
+    return source
+
+
+class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
+    """Owns one tag: advertisement tracking, button bursts and GATT sessions."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialize the coordinator."""
+        self.entry = entry
+        self.address: str = normalize_mac(entry.data[CONF_ADDRESS])
+        self.button_address: str = derive_button_address(self.address)
+        self.state = SmartTrackState(
+            name=entry.title or DEFAULT_NAME,
+            local_name=entry.data.get(CONF_LOCAL_NAME),
+        )
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{entry.entry_id}",
+            update_interval=None,  # Push only; nothing polls the tag on a timer.
+        )
+        self.data = self.state
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self._gatt_lock = asyncio.Lock()
+        self._debouncer = BurstDebouncer(BURST_WINDOW_SECONDS, BURST_GAP_SECONDS)
+        self._button_listeners: list[ButtonListener] = []
+        self._auto_stop_task: asyncio.Task[None] | None = None
+        self._telemetry_task: asyncio.Task[None] | None = None
+        self._telemetry_failures = 0
+        self._next_telemetry_attempt_mono = 0.0
+        # ``BluetoothServiceInfoBleak.time`` of the newest advert already handled.
+        self._last_base_adv_time = 0.0
+        self._last_button_adv_time = 0.0
+        self._button_history_pending_clear = False
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._unsub_stop: CALLBACK_TYPE | None = None
+        self._stopping = False
+
+    async def _async_update_data(self) -> SmartTrackState:
+        """Return the current state for homeassistant.update_entity."""
+        return self.state
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    async def async_start(self) -> None:
+        """Restore persisted state and start listening for advertisements."""
+        self._stopping = False
+        self.state.restore_from_store(await self._store.async_load())
+        self._seed_button_debouncer()
+
+        # Callback 1: the tag's own address. connectable=False means "from any
+        # scanner", so passive-only proxies still count towards presence.
+        self._unsubs.append(
+            bluetooth.async_register_callback(
+                self.hass,
+                self._async_on_base_advertisement,
+                bluetooth.BluetoothCallbackMatcher(
+                    address=self.address, connectable=False
+                ),
+                bluetooth.BluetoothScanningMode.ACTIVE,
+            )
+        )
+        # Callback 2: the derived address the double-tap iBeacon burst uses.
+        self._unsubs.append(
+            bluetooth.async_register_callback(
+                self.hass,
+                self._async_on_button_advertisement,
+                bluetooth.BluetoothCallbackMatcher(
+                    address=self.button_address, connectable=False
+                ),
+                bluetooth.BluetoothScanningMode.PASSIVE,
+            )
+        )
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass,
+                self._async_refresh_from_history,
+                timedelta(seconds=CACHE_REFRESH_INTERVAL_SECONDS),
+                cancel_on_shutdown=True,
+            )
+        )
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass,
+                self._async_poll_button_history,
+                timedelta(seconds=BUTTON_POLL_INTERVAL_SECONDS),
+                cancel_on_shutdown=True,
+            )
+        )
+        self._unsub_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, self._async_on_hass_stop
+        )
+
+    def _seed_button_debouncer(self) -> None:
+        """Make sure a burst counted before a reload is not counted again.
+
+        Registering a Bluetooth callback replays the newest advert in the
+        manager's history, so the baseline has to be in place first.
+        """
+        now_mono = time.monotonic()
+        burst_start: float | None = None
+        last_packet: float | None = None
+        if self.state.last_button_press is not None:
+            age = (dt_util.utcnow() - self.state.last_button_press).total_seconds()
+            if 0 <= age < BURST_WINDOW_SECONDS:
+                burst_start = last_packet = now_mono - age
+        cached = bluetooth.async_last_service_info(
+            self.hass, self.button_address, connectable=False
+        )
+        if cached is not None:
+            self._last_button_adv_time = cached.time
+            self._button_history_pending_clear = True
+            if burst_start is not None:
+                last_packet = now_mono - _advert_age(cached)
+        self._debouncer.seed(burst_start=burst_start, last_packet=last_packet)
+
+    @callback
+    def _async_teardown(self) -> None:
+        """Stop listening and cancel everything that is still pending."""
+        self._stopping = True
+        while self._unsubs:
+            self._unsubs.pop()()
+        self._cancel_auto_stop()
+        task = self._telemetry_task
+        self._telemetry_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    @callback
+    def _async_on_hass_stop(self, _event: Event) -> None:
+        self._unsub_stop = None
+        self._async_teardown()
+        # Store flushes delayed saves during Home Assistant's final write.
+        self._store.async_delay_save(self.state.to_store, 0)
+
+    async def async_stop(self) -> None:
+        """Unload: stop listening, cancel pending work and flush the Store."""
+        was_stopping = self._stopping
+        pending_telemetry = self._telemetry_task
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
+        self._async_teardown()
+        if pending_telemetry is not None and not pending_telemetry.done():
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await pending_telemetry
+        if not was_stopping:
+            await self._store.async_save(self.state.to_store())
+
+    @callback
+    def _schedule_save(self, delay: float = 30.0) -> None:
+        if not self._stopping:
+            self._store.async_delay_save(self.state.to_store, delay)
+
+    @callback
+    def _sync_device_registry(self) -> None:
+        """Push firmware and manufacturer strings read over GATT to the device."""
+        if not self.state.fw_version and not self.state.manufacturer:
+            return
+        dev_reg = dr.async_get(self.hass)
+        devices = dr.async_entries_for_config_entry(dev_reg, self.entry.entry_id)
+        for device in devices:
+            dev_reg.async_update_device(
+                device.id,
+                sw_version=self.state.fw_version or device.sw_version,
+                manufacturer=self.state.manufacturer or device.manufacturer,
+            )
+
+    # ------------------------------------------------------------------
+    # Advertisements from the tag's own address
+    # ------------------------------------------------------------------
+
+    @callback
+    def _async_on_base_advertisement(
+        self,
+        service_info: bluetooth.BluetoothServiceInfoBleak,
+        change: bluetooth.BluetoothChange,
+    ) -> None:
+        if self._stopping:
+            return
+        self._ingest_base_advertisement(service_info)
+        self.async_update_listeners()
+
+    @callback
+    def _ingest_base_advertisement(
+        self, service_info: bluetooth.BluetoothServiceInfoBleak
+    ) -> None:
+        adv_age = _advert_age(service_info)
+        if service_info.time > self._last_base_adv_time:
+            self._last_base_adv_time = service_info.time
+            self.state.last_seen = dt_util.utcnow() - timedelta(seconds=adv_age)
+
+        if adv_age <= PRESENCE_TIMEOUT_SECONDS:
+            self.state.rssi = service_info.rssi
+            self.state.source = service_info.source
+            self.state.scanner_name = scanner_friendly_name(
+                self.hass, service_info.source
+            )
+        else:
+            self._clear_live_signal()
+
+        name = service_info.name
+        if (
+            name
+            and name.startswith(LOCAL_NAME_PREFIX)
+            and name != self.state.local_name
+        ):
+            self.state.local_name = name
+            self._schedule_save()
+
+        self._maybe_schedule_telemetry_poll(adv_age)
+
+    @callback
+    def _clear_live_signal(self) -> None:
+        self.state.rssi = None
+        self.state.source = None
+        self.state.scanner_name = None
+
+    @callback
+    def _async_refresh_from_history(self, _now: dt.datetime) -> None:
+        """Refresh RSSI, scanner and last-seen from memory; never touches the radio.
+
+        An idle tag repeats one unchanged advertisement, which Home Assistant
+        records but does not call back for.
+        """
+        if self._stopping:
+            return
+        service_info = bluetooth.async_last_service_info(
+            self.hass, self.address, connectable=False
+        )
+        if service_info is not None:
+            self._ingest_base_advertisement(service_info)
+        elif not self.state.is_present(dt_util.utcnow()):
+            self._clear_live_signal()
+        self.async_update_listeners()
+
+    # ------------------------------------------------------------------
+    # Double-tap "find phone" burst from the derived address
+    # ------------------------------------------------------------------
+
+    @callback
+    def async_add_button_listener(self, listener: ButtonListener) -> CALLBACK_TYPE:
+        """Call ``listener(event_type)`` once per physical double-tap."""
+        self._button_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._button_listeners:
+                self._button_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _async_on_button_advertisement(
+        self,
+        service_info: bluetooth.BluetoothServiceInfoBleak,
+        change: bluetooth.BluetoothChange,
+    ) -> None:
+        self._ingest_button_advertisement(service_info)
+
+    @callback
+    def _ingest_button_advertisement(
+        self, service_info: bluetooth.BluetoothServiceInfoBleak
+    ) -> None:
+        if self._stopping or service_info.time <= self._last_button_adv_time:
+            return
+        self._last_button_adv_time = service_info.time
+        if not is_find_phone_advertisement(service_info.manufacturer_data):
+            return
+        adv_age = _advert_age(service_info)
+        self._button_history_pending_clear = True
+        if not self._debouncer.observe(time.monotonic() - adv_age):
+            return
+
+        self.state.button_press_count += 1
+        self.state.last_button_press = dt_util.utcnow() - timedelta(seconds=adv_age)
+        self._schedule_save(1.0)
+        for listener in list(self._button_listeners):
+            listener(EVENT_DOUBLE_PRESS)
+        self.async_update_listeners()
+
+    @callback
+    def _async_poll_button_history(self, _now: dt.datetime) -> None:
+        """Catch burst packets Home Assistant recorded without calling back.
+
+        Every burst repeats one identical iBeacon, so after the first packet
+        the manager only updates its history. Once a burst has gone quiet the
+        history is cleared, which makes the next burst call back on its very
+        first packet.
+        """
+        if self._stopping:
+            return
+        service_info = bluetooth.async_last_service_info(
+            self.hass, self.button_address, connectable=False
+        )
+        if service_info is not None:
+            self._ingest_button_advertisement(service_info)
+        if not self._button_history_pending_clear:
+            return
+        idle = self._debouncer.idle_for(time.monotonic())
+        if idle is not None and idle < HISTORY_CLEAR_IDLE_SECONDS:
+            return
+        self._button_history_pending_clear = False
+        clear_history = getattr(bluetooth, "async_clear_advertisement_history", None)
+        if clear_history is not None:
+            try:
+                clear_history(self.hass, self.button_address)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Clearing button advertisement history failed: %s", err)
+
+    # ------------------------------------------------------------------
+    # Lazy telemetry poll
+    # ------------------------------------------------------------------
+
+    def _telemetry_poll_due(self) -> bool:
+        if time.monotonic() < self._next_telemetry_attempt_mono:
+            return False
+        last_poll = self.state.last_poll
+        if last_poll is None:
+            return True
+        elapsed = (dt_util.utcnow() - last_poll).total_seconds()
+        return elapsed < 0 or elapsed >= TELEMETRY_POLL_INTERVAL_SECONDS
+
+    @callback
+    def _maybe_schedule_telemetry_poll(self, adv_age: float) -> None:
+        """Start a background telemetry read when one is due and the tag is near."""
+        if (
+            self._stopping
+            or adv_age > TELEMETRY_FRESH_ADVERT_SECONDS
+            or self._gatt_lock.locked()
+            or (self._telemetry_task is not None and not self._telemetry_task.done())
+            or not self._telemetry_poll_due()
+            or bluetooth.async_ble_device_from_address(
+                self.hass, self.address, connectable=True
+            )
+            is None
+        ):
+            return
+        self._telemetry_task = self.entry.async_create_background_task(
+            self.hass,
+            self._async_background_telemetry_poll(),
+            name=f"{DOMAIN}_telemetry_{self.entry.entry_id}",
+        )
+
+    async def _async_background_telemetry_poll(self) -> None:
+        try:
+            await self._async_gatt_session(None)
+        except Exception as err:  # noqa: BLE001
+            self._telemetry_failures += 1
+            backoff = min(
+                TELEMETRY_RETRY_BACKOFF_SECONDS * 2 ** (self._telemetry_failures - 1),
+                TELEMETRY_RETRY_BACKOFF_MAX_SECONDS,
+            )
+            self._next_telemetry_attempt_mono = time.monotonic() + backoff
+            _LOGGER.debug(
+                "Telemetry poll of %s failed (%s); next attempt in %d s",
+                self.state.name,
+                err,
+                backoff,
+            )
+
+    # ------------------------------------------------------------------
+    # GATT sessions
+    # ------------------------------------------------------------------
+
+    async def _async_gatt_session(self, ring_payload: bytes | None) -> None:
+        """Connect, read telemetry, optionally send one ring command, disconnect.
+
+        ``ring_payload`` is the 16-byte 0x00E4 payload, or None for a
+        telemetry-only session.
+        """
+        if self._stopping:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="unloading"
+            )
+        async with self._gatt_lock:
+            ble_device = bluetooth.async_ble_device_from_address(
+                self.hass, self.address, connectable=True
+            )
+            if ble_device is None:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="tag_not_reachable",
+                    translation_placeholders={"name": self.state.name},
+                )
+            client: BleakClient | None = None
+            try:
+                async with asyncio.timeout(CONNECT_TIMEOUT_SECONDS):
+                    client = await establish_connection(
+                        BleakClient,
+                        ble_device,
+                        self.state.name,
+                        max_attempts=CONNECT_MAX_ATTEMPTS,
+                    )
+                async with asyncio.timeout(GATT_SESSION_TIMEOUT_SECONDS):
+                    if ring_payload is not None:
+                        # Send CONNECT + RING immediately so slow proxies never
+                        # hit the ~5 s unauthenticated idle watchdog.
+                        await self._async_send_ring_command(client, ring_payload)
+                        if ring_payload == RING_START_PAYLOAD:
+                            await self._async_read_telemetry(client, include_identity=False)
+                    else:
+                        got_telemetry = await self._async_read_telemetry(
+                            client,
+                            include_identity=(
+                                self.state.manufacturer is None or self.state.model is None
+                            ),
+                        )
+                        if not got_telemetry:
+                            raise SmartTrackProtocolError(
+                                "no telemetry characteristic could be read"
+                            )
+            except (BleakError, TimeoutError, OSError, EOFError, SmartTrackProtocolError) as err:
+                detail = str(err) or type(err).__name__
+                _LOGGER.debug("GATT session with %s failed: %s", self.state.name, detail)
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="command_failed",
+                    translation_placeholders={"name": self.state.name, "error": detail},
+                ) from err
+            finally:
+                if client is not None:
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await asyncio.shield(self._async_disconnect(client))
+                if not self._stopping:
+                    self.async_update_listeners()
+
+    async def _async_disconnect(self, client: BleakClient) -> None:
+        """Always release the link so the tag returns to low-power advertising."""
+        try:
+            async with asyncio.timeout(DISCONNECT_TIMEOUT_SECONDS):
+                await client.disconnect()
+        except (BleakError, TimeoutError, OSError, EOFError) as err:
+            _LOGGER.debug("Disconnect from %s failed: %s", self.state.name, err)
+
+    async def _async_read_telemetry(
+        self, client: BleakClient, *, include_identity: bool
+    ) -> bool:
+        """Read the unauthenticated characteristics; return True if any decoded."""
+        uuids = [UUID_CHAR_BATTERY, UUID_CHAR_FIRMWARE, UUID_CHAR_TX_POWER]
+        if include_identity:
+            uuids += [UUID_CHAR_MANUFACTURER, UUID_CHAR_MODEL]
+        values: dict[str, bytes] = {}
+        try:
+            async with asyncio.timeout(TELEMETRY_READ_BUDGET_SECONDS):
+                for uuid in uuids:
+                    # The command pipe must never be read; see docs/protocol-spec.md.
+                    assert uuid != UUID_COMMAND_PIPE
+                    try:
+                        values[uuid] = bytes(await client.read_gatt_char(uuid))
+                    except (BleakError, OSError, EOFError) as err:
+                        _LOGGER.debug("Reading %s failed: %s", uuid, err)
+        except TimeoutError:
+            _LOGGER.debug("Telemetry read budget used up after %d reads", len(values))
+        return self._apply_telemetry(values)
+
+    @callback
+    def _apply_telemetry(self, values: dict[str, bytes]) -> bool:
+        state = self.state
+        decoded_any = False
+        registry_dirty = False
+
+        if (raw := values.get(UUID_CHAR_BATTERY)) is not None:
+            if (battery := decode_battery_state(raw)) is not None:
+                decoded_any = True
+                state.battery_level = battery.level
+            else:
+                _LOGGER.debug("Unknown battery state byte: %s", raw.hex())
+        if (firmware := decode_firmware(values.get(UUID_CHAR_FIRMWARE))) is not None:
+            decoded_any = True
+            if firmware != state.fw_version:
+                state.fw_version = firmware
+                registry_dirty = True
+        if (tx_power := decode_tx_power(values.get(UUID_CHAR_TX_POWER))) is not None:
+            decoded_any = True
+            state.tx_power = tx_power
+        if (manufacturer := decode_ascii(values.get(UUID_CHAR_MANUFACTURER))) is not None:
+            decoded_any = True
+            if manufacturer != state.manufacturer:
+                state.manufacturer = manufacturer
+                registry_dirty = True
+        if (model := decode_ascii(values.get(UUID_CHAR_MODEL))) is not None:
+            decoded_any = True
+            state.model = model
+
+        if decoded_any:
+            state.last_poll = dt_util.utcnow()
+            self._telemetry_failures = 0
+            self._next_telemetry_attempt_mono = 0.0
+            self._schedule_save()
+        if registry_dirty:
+            self._sync_device_registry()
+        return decoded_any
+
+    async def _async_send_ring_command(
+        self, client: BleakClient, ring_payload: bytes
+    ) -> None:
+        """Subscribe, CONNECT, send 0x00E4 and wait for both acknowledgements."""
+        assembler = FrameAssembler()
+        replies: asyncio.Queue[Frame] = asyncio.Queue()
+
+        def _on_indication(_characteristic: Any, data: bytearray) -> None:
+            for frame in assembler.feed(bytes(data)):
+                replies.put_nowait(frame)
+
+        await client.start_notify(UUID_COMMAND_PIPE, _on_indication)
+        try:
+            await client.write_gatt_char(
+                UUID_COMMAND_PIPE, build_connect_frame(int(time.time())), response=False
+            )
+            connect_reply = await self._async_await_reply(replies, reply_cmd(CMD_CONNECT))
+            if connect_reply.payload and connect_reply.payload[0] != 0x00:
+                raise SmartTrackProtocolError(
+                    f"CONNECT rejected with status 0x{connect_reply.payload[0]:02X}"
+                )
+            await client.write_gatt_char(
+                UUID_COMMAND_PIPE, build_frame(CMD_RING, ring_payload), response=False
+            )
+            await self._async_await_reply(replies, reply_cmd(CMD_RING))
+        finally:
+            try:
+                await client.stop_notify(UUID_COMMAND_PIPE)
+            except (BleakError, TimeoutError, OSError, EOFError) as err:
+                _LOGGER.debug("stop_notify failed: %s", err)
+
+    @staticmethod
+    async def _async_await_reply(replies: asyncio.Queue[Frame], expected_cmd: int) -> Frame:
+        """Wait for the indication that answers a request, skipping other frames."""
+        try:
+            async with asyncio.timeout(REPLY_TIMEOUT_SECONDS):
+                while True:
+                    frame = await replies.get()
+                    if frame.cmd == expected_cmd:
+                        return frame
+        except TimeoutError as err:
+            raise SmartTrackProtocolError(
+                f"no 0x{expected_cmd:04X} reply within {REPLY_TIMEOUT_SECONDS:g} s"
+            ) from err
+
+    # ------------------------------------------------------------------
+    # Public actions
+    # ------------------------------------------------------------------
+
+    async def async_ring(self, duration: int | None = None) -> None:
+        """Start the buzzer; stop it again after ``duration`` seconds unless 0.
+
+        ``duration`` overrides the stored Ring Duration for this call only.
+        """
+        await self._async_gatt_session(RING_START_PAYLOAD)
+        self._cancel_auto_stop()
+        seconds = (
+            self.state.ring_duration if duration is None else clamp_ring_duration(duration)
+        )
+        if seconds > 0 and not self._stopping:
+            self._auto_stop_task = self.entry.async_create_background_task(
+                self.hass,
+                self._async_auto_stop(seconds),
+                name=f"{DOMAIN}_auto_stop_{self.entry.entry_id}",
+            )
+
+    async def async_stop_ring(self) -> None:
+        """Silence the buzzer now and drop any pending automatic stop."""
+        self._cancel_auto_stop()
+        await self._async_gatt_session(RING_STOP_PAYLOAD)
+
+    async def async_refresh_telemetry(self) -> None:
+        """Read battery, firmware and TX power now (one short connection)."""
+        await self._async_gatt_session(None)
+
+    @callback
+    def async_set_ring_duration(self, seconds: float) -> None:
+        """Store the default ring duration."""
+        self.state.ring_duration = clamp_ring_duration(seconds)
+        self._schedule_save(1.0)
+        self.async_update_listeners()
+
+    @callback
+    def _cancel_auto_stop(self) -> None:
+        task = self._auto_stop_task
+        self._auto_stop_task = None
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+    async def _async_auto_stop(self, seconds: int) -> None:
+        try:
+            await asyncio.sleep(seconds)
+            try:
+                await self._async_gatt_session(RING_STOP_PAYLOAD)
+            except HomeAssistantError:
+                if not self._stopping:
+                    await asyncio.sleep(1.0)
+                    await self._async_gatt_session(RING_STOP_PAYLOAD)
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "Could not stop the ring on %s automatically: %s", self.state.name, err
+            )
+        finally:
+            if self._auto_stop_task is asyncio.current_task():
+                self._auto_stop_task = None
+
+
+def _advert_age(service_info: bluetooth.BluetoothServiceInfoBleak) -> float:
+    """Return how many seconds ago an advertisement was received."""
+    return max(0.0, bluetooth.MONOTONIC_TIME() - service_info.time)

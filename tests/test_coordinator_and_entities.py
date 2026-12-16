@@ -343,7 +343,7 @@ async def test_initial_poll_reads_metadata_and_battery_but_never_the_pipe(
     assert state.model == "eufy Security Smart Finder"
     assert state.fw_version == "2.6.4"
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, TAG_ADDRESS)})
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
     assert device is not None
     assert device.sw_version == "2.6.4"
     assert device.manufacturer == "Anker Innovations Limited"
@@ -374,7 +374,7 @@ async def test_poll_repeats_only_after_twelve_hours(hass: HomeAssistant, tag: Fa
     assert tag.reads == FAST_READS  # identity strings are already known
     assert state_of(hass, "sensor", "battery") == "60"
     assert state_of(hass, "sensor", "battery_level") == "medium"
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, TAG_ADDRESS)})
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
     assert device.sw_version == "2.6.5"
 
 
@@ -921,7 +921,7 @@ async def test_state_is_restored_from_disk_after_a_restart(
     assert state_of(hass, "sensor", "button_press_count") == "41"
     assert state_of(hass, "number", "ring_duration") == "20"
     assert hass.states.get("device_tracker.keys").state == "home"  # seen 2 minutes ago
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, TAG_ADDRESS)})
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
     assert device.sw_version == "2.6.4"
 
     # The next press continues the stored counter.
@@ -947,7 +947,7 @@ async def test_removing_the_entry_deletes_its_store(
 async def test_ring_and_stop_services(hass: HomeAssistant, tag: FakeTag) -> None:
     entry = await setup_tag_in_range(hass, tag)
     coordinator = coordinator_of(entry)
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, TAG_ADDRESS)})
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
 
     # duration: 0 overrides the stored 5 s for this call only.
     await hass.services.async_call(
@@ -969,7 +969,7 @@ async def test_ring_and_stop_services(hass: HomeAssistant, tag: FakeTag) -> None
 
 async def test_service_validation(hass: HomeAssistant, tag: FakeTag) -> None:
     entry = await setup_tag_in_range(hass, tag)
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, TAG_ADDRESS)})
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
 
     with pytest.raises(ServiceValidationError, match="not a SmartTrack Link"):
         await hass.services.async_call(DOMAIN, "ring", {ATTR_DEVICE_ID: "nope"}, blocking=True)

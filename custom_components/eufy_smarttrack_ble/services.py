@@ -51,7 +51,11 @@ def _coordinators_for_call(
                 translation_key="device_not_found",
                 translation_placeholders={"device_id": device_id},
             )
-        for entry_id in device.config_entries:
+        if hasattr(type(device), "config_entry_id") or "config_entry_id" in vars(device):
+            entry_ids = [device.config_entry_id] if device.config_entry_id else []
+        else:
+            entry_ids = list(device.config_entries)
+        for entry_id in entry_ids:
             entry = hass.config_entries.async_get_entry(entry_id)
             if entry is None or entry.domain != DOMAIN:
                 continue

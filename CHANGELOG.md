@@ -11,6 +11,7 @@ Setup is one click, a dashboard card comes with it, and the tag shows which room
 - Optional "Add the card to a dashboard?" step, shared word for word with the Amazfit, DEWALT and ONE-KEY integrations. A dashboard hidden from the sidebar is offered only when no other one fits, and a card left behind by a removed tag is pointed at the new one instead of adding a second card.
 - With only listen-only adapters and proxies, the done screen says Find it and the battery need one that can connect, instead of "Find it is ready".
 - Reconfigure changes how long Find it rings.
+- Find it keeps trying for up to a minute, so it can fall back to another receiver when the nearest one hears the tag but cannot connect. Before, it gave up after 25 seconds.
 - Plain words on every screen and in every error; the protocol detail of a failed command goes to the debug log.
 
 ### Card
@@ -27,5 +28,5 @@ Setup is one click, a dashboard card comes with it, and the tag shows which room
 - The manifest now depends on `frontend`, `http` and `lovelace` to serve the card.
 
 ### What was checked
-- On one real tag after the update: battery, room, the card, and Find it. One ring right after a restart was not answered; the next two were answered in 8 and 10 seconds and stopped on time.
+- On one real tag after the update: battery, room, the card, and Find it. With the old 25 second limit it was answered in 3 of 5 tries. With the new limit it was answered in 3 of 3, after 23 to 36 seconds, on a tag about -70 dBm from the nearest receivers.
 - The setup screens were tested with a pretend tag in a private Home Assistant.

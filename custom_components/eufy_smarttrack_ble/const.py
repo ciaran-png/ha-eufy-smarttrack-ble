@@ -33,7 +33,9 @@ TELEMETRY_RETRY_BACKOFF_MAX_SECONDS = 6 * 60 * 60
 # GATT session limits. The tag drops a peer that stays connected for ~5 s
 # without sending CONNECT, so the unauthenticated reads get a short budget.
 CONNECT_MAX_ATTEMPTS = 3
-CONNECT_TIMEOUT_SECONDS = 25.0
+# One try can take 20 s and fail even on a receiver that hears the tag well.
+# Leave room for a third try, which may go through another receiver.
+CONNECT_TIMEOUT_SECONDS = 60.0
 GATT_SESSION_TIMEOUT_SECONDS = 15.0
 TELEMETRY_READ_BUDGET_SECONDS = 3.0
 REPLY_TIMEOUT_SECONDS = 3.0

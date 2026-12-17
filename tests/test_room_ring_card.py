@@ -1,6 +1,7 @@
 """The room on the receiver sensor, Home Assistant's ring record, last seen, the card."""
 from __future__ import annotations
 
+import inspect
 import datetime as dt
 import json
 from pathlib import Path
@@ -51,10 +52,15 @@ def _proxy(hass: HomeAssistant, *, bt_area=None, parent_area=None, sibling_area=
     reg.async_update_device(parent.id, area_id=area(parent_area))
     bt_entry = MockConfigEntry(domain="bluetooth")
     bt_entry.add_to_hass(hass)
+    # Newer Home Assistant takes the parent's id, older ones its identifier.
+    if "via_device_id" in inspect.signature(reg.async_get_or_create).parameters:
+        via = {"via_device_id": parent.id}
+    else:
+        via = {"via_device": ("esphome", "hall-proxy")}
     bt = reg.async_get_or_create(
         config_entry_id=bt_entry.entry_id,
         connections={(dr.CONNECTION_BLUETOOTH, SCANNER_SOURCE)},
-        via_device=("esphome", "hall-proxy"),
+        **via,
         name="Hall proxy bluetooth",
     )
     if parent_area is None and sibling_area is not None:

@@ -399,10 +399,12 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
         data: dict[str, Any] = {CONF_ADDRESS: self._address}
         if self._local_name:
             data[CONF_LOCAL_NAME] = self._local_name
+        # With only listen-only adapters and proxies, Find it cannot work yet.
+        can_connect = bluetooth.async_scanner_count(self.hass, connectable=True) > 0
         return self.async_create_entry(
             title=self._title,
             data=data,
-            description="ready",
+            description="ready" if can_connect else "ready_listen",
             description_placeholders={"name": self._title},
         )
 

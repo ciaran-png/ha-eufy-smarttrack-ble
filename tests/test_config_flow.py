@@ -104,7 +104,8 @@ async def test_discovered_tag_is_one_click(hass: HomeAssistant, tag: FakeTag) ->
     assert result["data_schema"] is None or not result["data_schema"].schema  # no fields
     assert result["description_placeholders"] == {"name": "SmartTrack Link ABCD"}
 
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    with scanners():
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "SmartTrack Link ABCD"
     assert result["description"] == "ready"
@@ -298,7 +299,14 @@ async def test_listen_only_can_go_to_the_address(hass: HomeAssistant, tag: FakeT
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"next_step_id": MANUAL_ENTRY}
         )
-    assert result["step_id"] == "manual"
+        assert result["step_id"] == "manual"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_ADDRESS: TAG_ADDRESS}
+        )
+    # Only listening adapters and proxies: the done screen must not promise Find it.
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["description"] == "ready_listen"
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_nothing_heard_then_listen_again(hass: HomeAssistant, tag: FakeTag) -> None:
@@ -417,7 +425,7 @@ async def test_add_card_step_then_card_added(hass: HomeAssistant, tag: FakeTag) 
 
 
 async def test_add_card_not_now(hass: HomeAssistant, tag: FakeTag) -> None:
-    with patch.object(config_flow, "async_dashboard_choices", AsyncMock(return_value=[("home", "Home")])):
+    with scanners(), patch.object(config_flow, "async_dashboard_choices", AsyncMock(return_value=[("home", "Home")])):
         result = await _discover(hass, idle_advert())
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
         result = await hass.config_entries.flow.async_configure(

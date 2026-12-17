@@ -88,6 +88,10 @@ def no_deprecation_reports(caplog: pytest.LogCaptureFixture) -> Generator[None]:
 @pytest.fixture
 async def bt(hass: HomeAssistant, mock_bluetooth: None) -> AsyncGenerator[None]:
     """Set up the real ``bluetooth`` component without any local adapter."""
+    if importlib.util.find_spec("hass_frontend") is None:
+        # The card needs the frontend; a lean test venv has no frontend build.
+        # The card loading itself is covered in test_card.py.
+        hass.config.components.add("frontend")
     manifest = json.loads((COMPONENT / "manifest.json").read_text())
     matchers = [{"domain": manifest["domain"], **m} for m in manifest["bluetooth"]]
     with (

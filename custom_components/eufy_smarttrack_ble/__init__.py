@@ -5,6 +5,8 @@ no account, no key.
 """
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -15,6 +17,8 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, STORAGE_VERSION
 from .coordinator import SmartTrackCoordinator
 from .services import async_register_services
+
+_LOGGER = logging.getLogger(__name__)
 
 type SmartTrackConfigEntry = ConfigEntry[SmartTrackCoordinator]
 
@@ -31,13 +35,28 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the domain services once."""
+    """Register the domain services once and load the dashboard card early."""
     async_register_services(hass)
+    await _async_register_card(hass)
     return True
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Serve the card. A failure here never stops the tags from working."""
+    try:
+        from .frontend import async_register_card  # noqa: PLC0415
+
+        await async_register_card(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Could not load the eufy tag card", exc_info=True)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SmartTrackConfigEntry) -> bool:
     """Set up one SmartTrack Link tag from a config entry."""
+    if hass.data.get(f"{DOMAIN}_card_registered") == "resource":
+        # Puts the card resource back if the last tag was removed and a new
+        # one added in this run.
+        await _async_register_card(hass)
     coordinator = SmartTrackCoordinator(hass, entry)
     await coordinator.async_start()
     entry.runtime_data = coordinator
@@ -58,5 +77,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: SmartTrackConfigEntry) 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete the persisted Store file when the tag is removed."""
+    """Delete the persisted Store file; the last tag takes the card resource along."""
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+    try:
+        from .frontend import async_unregister_card  # noqa: PLC0415
+
+        await async_unregister_card(hass, entry.entry_id)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not remove the card resource", exc_info=True)

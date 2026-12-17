@@ -447,7 +447,7 @@ def test_manifest_matches_the_published_contract() -> None:
     assert manifest["documentation"] == "https://github.com/ciaran-png/ha-eufy-smarttrack-ble"
     assert manifest["issue_tracker"] == f"{manifest['documentation']}/issues"
     assert manifest["codeowners"] == ["@ciaran-png"]
-    assert manifest["dependencies"] == ["bluetooth_adapters"]
+    assert manifest["dependencies"] == ["bluetooth_adapters", "frontend", "http", "lovelace"]
     assert manifest["requirements"] == ["bleak>=0.21.1", "bleak-retry-connector>=3.5.0"]
     assert manifest["iot_class"] == "local_push"
     assert manifest["integration_type"] == "device"

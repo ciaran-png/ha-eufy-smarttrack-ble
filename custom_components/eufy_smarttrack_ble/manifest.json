@@ -20,7 +20,10 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "bluetooth_adapters"
+    "bluetooth_adapters",
+    "frontend",
+    "http",
+    "lovelace"
   ],
   "documentation": "https://github.com/ciaran-png/ha-eufy-smarttrack-ble",
   "integration_type": "device",

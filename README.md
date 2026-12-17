@@ -12,7 +12,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
 </p>
 
-![eufy SmartTrack Link Live in Home Assistant](docs/images/home-assistant-live.png)
+![The eufy tag card on a Home Assistant dashboard](docs/images/eufy-tag-card.png)
 
 ## Why This Exists
 
@@ -43,7 +43,7 @@ Other eufy trackers (SmartTrack Card and others) are not supported. If you own o
 | **Button events** | One `double_press` event per double-tap of the tag's button, with no connection made. |
 | **Battery** | The tag's own four-step battery state, plus a low-battery binary sensor. |
 | **Presence** | A `device_tracker` that is `home` while any of your scanners hears the tag. |
-| **Nearest scanner** | Which adapter or proxy currently hears the tag best, as a rough room hint. |
+| **Nearest scanner** | Which adapter or proxy heard the tag last, with its room as an attribute. |
 | **Survives restarts** | Battery, firmware, button count and settings are restored from disk without waking the tag. |
 | **Diagnostics** | Downloadable diagnostics with every address redacted. |
 
@@ -53,7 +53,7 @@ Entity IDs below assume a tag named **Keys**.
 
 | Entity | Type | Details |
 |---|---|---|
-| `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`) |
+| `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`). Attributes `ringing`, `ring_started`, `ring_ends` and `stop_failed` are Home Assistant's record of the last ring (the tag does not report it) |
 | `button.keys_stop_ring` | Button | Silences the buzzer (`mdi:bell-off`) |
 | `button.keys_refresh_telemetry` | Button · diagnostic | Reads battery, firmware and TX power now (`mdi:refresh`) |
 | `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle |
@@ -61,7 +61,8 @@ Entity IDs below assume a tag named **Keys**.
 | `sensor.keys_battery` | Sensor · `battery` | `100`, `60`, `25` or `5` % (see the note below) |
 | `sensor.keys_battery_level` | Sensor · `enum` | `full`, `medium`, `low`, `critical` |
 | `binary_sensor.keys_battery_low` | Binary sensor · `battery` | On at `low` or `critical` |
-| `sensor.keys_nearest_scanner` | Sensor | Name of the adapter or proxy that hears the tag |
+| `sensor.keys_nearest_scanner` | Sensor | Name of the adapter or proxy that heard the tag; attribute `room` is that receiver's area |
+| `sensor.keys_last_seen` | Sensor · `timestamp` · diagnostic | When the tag was last heard, to the minute |
 | `sensor.keys_last_button_press` | Sensor · `timestamp` | When the button was last double-tapped |
 | `sensor.keys_button_press_count` | Sensor · `total_increasing` | Double-taps counted since the tag was added |
 | `sensor.keys_signal_strength` | Sensor · diagnostic | RSSI in dBm |
@@ -116,17 +117,41 @@ Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/cu
 
 ### 2. Add your tag
 
-**Active Bluetooth scanners discover both unpaired and already-paired tags automatically.** Unpaired tags advertise `T87B0_XXXX` and Find My service data continuously during their 3-minute pairing window; already-paired tags send empty primary advertisements to save power, but still answer active `SCAN_REQ` probes with `T87B0_XXXX` and appear under **Settings → Devices & services → Discovered**.
+1. Open **Settings > Devices & services**. A tag Home Assistant can hear shows up under **Discovered** as "SmartTrack Link 0A1B". Choose **Add**, then **Submit**. That is all: no name, no address, no account.
+2. If you have a dashboard you edited yourself, Home Assistant asks once whether to put the tag's card on it. Pick one, or **Not now**.
+3. On the last screen, name the device (for example **Keys**) and pick its area. Entity ids follow the name.
 
-**If your scanners are passive-only, add the tag by address.** Go to **Settings → Devices & services → Add integration → eufy SmartTrack BLE**, choose **Enter MAC address manually**, and type the tag's Bluetooth address. Any common format works (`AA:BB:CC:DD:EE:FF`, `AA-BB-CC-DD-EE-FF`, `aabbccddeeff`). The tag is added immediately, even if it is asleep or out of range.
+**Not in Discovered?** Choose **Add integration > eufy SmartTrack BLE**. With one tag in range it goes straight to that tag; with several it lists them, closest first. With none it listens for up to a minute: keep the tag close to a Bluetooth adapter or proxy and **press its button twice quickly**. A new or reset tag also shows up for 3 minutes after a 2 second hold. If nothing is heard, choose **Listen again** or **Enter the tag's address**.
 
-To find the address, use a scanner app such as nRF Connect on Android, or watch an ESPHome proxy's log and look for the `T87B0_XXXX` name. iPhones hide Bluetooth addresses, so use Android or a proxy.
+**Proxies that only listen.** Home Assistant says so before it starts. Where the tag is and its button work through them; **Find it** and the battery need an adapter or proxy that can connect. A paired tag only says its name when a scanner asks, so a listen-only setup finds it by the double press, or you type its address (a Bluetooth scanner app or an ESPHome proxy log shows it next to the name `T87B0_XXXX`). Finding a tag by its double press is built from the protocol notes and the test suite; it has not been tried on the real tag yet.
 
-Give the tag a short name like **Keys**. The entity IDs are built from it.
+**Settings later.** **Reconfigure** on the integration entry changes how long **Find it** rings (the same value as the Ring Duration entity).
 
 ### 3. Try it
 
-Press **Ring Tag** on the device page. The tag should start chiming within a couple of seconds and stop after five. Then double-tap the tag's button and watch **Button** fire.
+Press **Find it** on the card, or **Ring Tag** on the device page. The tag should start chiming within a couple of seconds and stop after five. Then double-press the tag's button and watch **Button** fire.
+
+## Dashboard card
+
+The integration brings its own card, **eufy tag**. Nothing to download. When a tag is set up, the integration adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag). If your resources are set in YAML, it loads the card another way instead.
+
+If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard, choose **Edit**, then **Add card**. Pick any of the tag's sensors, then scroll the suggestions down to **eufy tag** under **Community**. Or choose **By card** and search for **eufy tag**. The only setting you need is the tag.
+
+The card shows the room the tag was last heard in ("Bedroom, heard 2 min ago"), the battery word the tag reports (Full, Medium, Low or Critical, read about twice a day), the last double press, and **Find it**. While the tag rings, **Find it** turns into **Stop** with the seconds left. "Ringing" is Home Assistant's own record: it starts when the tag answers the ring command and ends when it answers the stop. The tag never reports whether it is ringing. With Ring Duration 0 the tag stops by itself after a time only it knows, so the card says "Ring sent" and offers **Stop** for 30 seconds. If the tag does not answer, the card says so and never shows it as ringing. An out-of-range tag turns grey: "Last heard in Bedroom, 2:14 PM". In YAML:
+
+```yaml
+type: custom:eufy-tag-card
+device: <device id>   # the visual editor fills this in
+layout: full          # or compact
+```
+
+**Give each Bluetooth proxy and adapter a room** under Settings, Devices and services, so the card can say which room the tag is in. The **Nearest Scanner** sensor carries it as a `room` attribute.
+
+**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard before the tag was set up, refresh it once. With resources set in YAML, a tab opened before Home Assistant first found the tag needs one refresh. "Configuration error" where the card should be means the same: refresh.
+
+**Heard times.** Home Assistant passes on an advert only when it changes, and an idle tag sends the same one over and over, so the integration reads the advert history every 30 seconds, and **Last Seen** is kept to the minute. "Heard just now" can therefore be up to a minute and a half old.
+
+Limits: the card is added for you only to a dashboard you have edited yourself, the automatic suggestion needs Home Assistant 2026.6 or later, and Google Cast gets the card only through dashboard resources (not tried here).
 
 ## Automation Examples
 

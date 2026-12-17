@@ -40,7 +40,8 @@ function firstDevice(hass) {
 
 function ago(date, now) {
   const s = Math.max(0, Math.round((now - date) / 1000));
-  if (s < 60) return "just now";
+  // Last seen is kept to the minute, so under 90 s reads as just now.
+  if (s < 90) return "just now";
   const m = Math.round(s / 60);
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
@@ -204,7 +205,7 @@ class EufyTagCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
-    return { device: firstDevice(hass) };
+    return { device: firstDevice(hass), layout: "full" };
   }
 
   setConfig(config) {

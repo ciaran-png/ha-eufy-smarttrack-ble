@@ -1,38 +1,86 @@
 {
   "config": {
-    "abort": {
-      "already_configured": "This SmartTrack Link is already configured.",
-      "already_in_progress": "Setup for this SmartTrack Link is already in progress.",
-      "not_supported": "This Bluetooth device is not a eufy Security SmartTrack Link (T87B0)."
-    },
-    "error": {
-      "invalid_mac": "Enter a 12-digit Bluetooth MAC address, for example AA:BB:CC:DD:EE:FF."
-    },
     "flow_title": "{name}",
     "step": {
       "bluetooth_confirm": {
-        "data": {
-          "name": "Display name"
-        },
-        "description": "Add **{name}** to Home Assistant? Everything runs over local Bluetooth: no eufy account, no cloud and no key. The tag is only connected to when you ring it or refresh its battery."
-      },
-      "manual": {
-        "data": {
-          "address": "Bluetooth MAC address",
-          "name": "Display name (optional)"
-        },
-        "data_description": {
-          "address": "The tag's own address, as shown by a Bluetooth scanner app or an ESPHome proxy log. Colons, hyphens or no separators are all accepted."
-        },
-        "description": "An idle paired tag sends empty primary advertisements to save its coin cell, so passive-only scanners cannot recognise it automatically. Enter its Bluetooth MAC address and it is added straight away, even while it sleeps."
+        "title": "Add {name}?",
+        "description": "Home Assistant can hear this tag. You get where it was last heard, its battery, its button, and Find it to make it ring. No eufy account is needed."
       },
       "user": {
+        "title": "Choose a tag",
+        "description": "Home Assistant can hear more than one tag. The closest one is first.",
         "data": {
-          "address": "Tag",
-          "name": "Display name (optional)"
+          "address": "Tag"
         },
-        "description": "Select a discovered SmartTrack Link, or choose to enter a MAC address for a tag that is already paired."
+        "data_description": {
+          "address": "To tell tags apart, hold one close to a Bluetooth adapter or proxy, or press its button twice quickly. The closest tag is listed first."
+        }
+      },
+      "listen_only": {
+        "title": "Your Bluetooth can only listen",
+        "description": "Your Bluetooth adapters and proxies can listen but cannot connect. Home Assistant can still show where the tag is and when its button is pressed. Find it and the battery need an adapter or proxy that can connect.\n\nListening finds a tag when you press its button twice quickly.",
+        "menu_options": {
+          "search": "Listen for the tag",
+          "manual": "Enter the tag's address"
+        }
+      },
+      "nothing_heard": {
+        "title": "No new tag heard",
+        "description": "Home Assistant did not hear a new eufy tag. Tags you already added are not listed.\n\nBring the tag close to a Bluetooth adapter or proxy. Press its button twice quickly, then listen again. A new or reset tag also shows up for 3 minutes after you hold its button for 2 seconds.",
+        "menu_options": {
+          "search": "Listen again",
+          "manual": "Enter the tag's address"
+        }
+      },
+      "manual": {
+        "title": "Enter the tag's address",
+        "description": "The tag is added right away, even while it sleeps. The first Find it or battery check confirms the address.",
+        "data": {
+          "address": "Bluetooth address"
+        },
+        "data_description": {
+          "address": "12 characters from 0 to 9 and A to F, as a Bluetooth scanner app or an ESPHome proxy log shows it next to the name T87B0. Colons and dashes are fine."
+        }
+      },
+      "add_card": {
+        "title": "Add the card to a dashboard?",
+        "description": "Put the card for {name} on a dashboard when it is added. It goes at the end, and you can move or remove it later.",
+        "data": {
+          "dashboard": "Dashboard"
+        },
+        "data_description": {
+          "dashboard": "Choose Not now to add it yourself later."
+        }
+      },
+      "reconfigure": {
+        "title": "Change settings for {name}",
+        "description": "Most people never need to change this.",
+        "data": {
+          "ring_duration": "Find it rings for"
+        },
+        "data_description": {
+          "ring_duration": "Home Assistant stops the ring after this many seconds. 0 lets the tag stop by itself. Same as the tag's Ring Duration setting."
+        }
       }
+    },
+    "progress": {
+      "searching": "Listening for a new tag for up to {seconds} seconds. Keep it close to a Bluetooth adapter or proxy and press its button twice quickly. A new or reset tag: hold its button for 2 seconds instead."
+    },
+    "create_entry": {
+      "ready": "{name} is added. Find it is ready.\n\nTo add its card, open a dashboard, choose Edit, then Add card. Pick any of the tag's sensors, then scroll the suggestions down to eufy tag under Community. Or choose By card and search for eufy tag. If this browser tab showed a dashboard before setup, refresh the page first.",
+      "ready_card": "{name} is added. Find it is ready.\n\nIts card is at the end of the {dashboard} dashboard. If this browser tab showed a dashboard before setup, refresh the page once.",
+      "ready_card_failed": "{name} is added. Find it is ready.\n\nThe card could not be added to {dashboard}. To add its card, open a dashboard, choose Edit, then Add card. Pick any of the tag's sensors, then scroll the suggestions down to eufy tag under Community. Or choose By card and search for eufy tag. If this browser tab showed a dashboard before setup, refresh the page first."
+    },
+    "abort": {
+      "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
+      "already_in_progress": "This tag is already being set up in another window.",
+      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
+      "not_supported": "This Bluetooth device is not a eufy SmartTrack Link.",
+      "not_loaded": "{name} is turned off right now. Turn it back on under Settings, Devices and services, then try again.",
+      "reconfigure_successful": "Saved."
+    },
+    "error": {
+      "invalid_mac": "The address is 12 characters from 0 to 9 and A to F, for example AA:BB:CC:DD:EE:FF."
     }
   },
   "entity": {
@@ -88,6 +136,9 @@
       "last_button_press": {
         "name": "Last Button Press"
       },
+      "last_seen": {
+        "name": "Last Seen"
+      },
       "nearest_scanner": {
         "name": "Nearest Scanner"
       },
@@ -101,19 +152,26 @@
   },
   "exceptions": {
     "command_failed": {
-      "message": "Bluetooth command to {name} failed: {error}"
+      "message": "{name} did not answer. Move it closer to a Bluetooth adapter or proxy that can connect, then try again."
     },
     "device_not_found": {
       "message": "Device {device_id} is not a SmartTrack Link managed by this integration."
     },
     "entry_not_loaded": {
-      "message": "{name} is not loaded."
+      "message": "{name} is turned off right now."
     },
     "tag_not_reachable": {
-      "message": "{name} is not in range of a connectable Bluetooth adapter or proxy."
+      "message": "{name} is out of reach. No Bluetooth adapter or proxy that can connect has heard it lately. Move it closer, then try again."
     },
     "unloading": {
-      "message": "The integration is unloading."
+      "message": "Home Assistant is stopping the tag right now. Try again in a moment."
+    }
+  },
+  "selector": {
+    "add_card": {
+      "options": {
+        "not_now": "Not now"
+      }
     }
   },
   "services": {

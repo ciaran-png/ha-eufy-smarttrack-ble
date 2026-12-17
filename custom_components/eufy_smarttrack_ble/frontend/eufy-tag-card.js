@@ -156,6 +156,9 @@ button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 
 @container (max-width: 260px) {
   .icon { display: none; }
   .foot { padding-left: 0; }
+  /* "SmartTrack Link 0004": the short id at the end is what tells tags apart,
+     so a narrow card wraps the name onto two lines instead of cutting it. */
+  .name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
 `;
 

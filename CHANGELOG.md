@@ -6,12 +6,13 @@
 - One click from the Discovered card: **Add**, then **Submit**. No name field and no address.
 - Add integration checks for Bluetooth first, explains proxies that only listen, goes straight to the one tag it hears, lists several closest first, or listens for up to a minute while you press the tag's button twice. Nothing heard offers listening again or typing the address.
 - A listen-only proxy can find a paired tag by its double press (built from the protocol notes, not yet tried on the real tag).
-- Optional "Add the card to a dashboard?" step, shared word for word with the DEWALT and Amazfit integrations.
+- Optional "Add the card to a dashboard?" step, shared word for word with the Amazfit, DEWALT and ONE-KEY integrations. A dashboard hidden from the sidebar is offered only when no other one fits, and a card left behind by a removed tag is pointed at the new one instead of adding a second card.
+- With only listen-only adapters and proxies, the done screen says Find it and the battery need one that can connect, instead of "Find it is ready".
 - Reconfigure changes how long Find it rings.
 - Plain words on every screen and in every error; the protocol detail of a failed command goes to the debug log.
 
 ### Card
-- New bundled card, **eufy tag** (`custom:eufy-tag-card`), in the same family as the DEWALT and ONE-KEY tag cards: room line, battery word, last double press, Find it that turns into Stop while the tag rings, honest away and error states, compact layout, visual editor and a suggestion for any of the tag's entities.
+- New bundled card, **eufy tag** (`custom:eufy-tag-card`), in the same family as the DEWALT and ONE-KEY tag cards: room line, battery word, last double press, Find it that turns into Stop while the tag rings, honest away and error states, compact layout, a name that wraps instead of being cut on narrow cards, visual editor and a suggestion for any of the tag's entities.
 - Loaded as a dashboard resource (YAML resource mode falls back to the extra module hook).
 
 ### Entities

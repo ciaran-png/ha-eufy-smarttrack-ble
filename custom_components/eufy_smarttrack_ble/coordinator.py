@@ -73,7 +73,7 @@ from .protocol import (
     decode_firmware,
     decode_tx_power,
     derive_button_address,
-    is_find_phone_advertisement,
+    is_button_burst,
     normalize_mac,
     reply_cmd,
 )
@@ -448,7 +448,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         if self._stopping or service_info.time <= self._last_button_adv_time:
             return
         self._last_button_adv_time = service_info.time
-        if not is_find_phone_advertisement(service_info.manufacturer_data):
+        if not is_button_burst(service_info.manufacturer_data):
             return
         adv_age = _advert_age(service_info)
         self._button_history_pending_clear = True

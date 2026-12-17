@@ -35,6 +35,11 @@ APPLE_COMPANY_ID = 0x004C  # 76
 # iBeacon type + length, then UUID 5f848136-ed6f-12e1-91d8-0b73d5de6570.
 # Major 0x0102, minor 0x0304 and measured power 0xC4 (-60 dBm) follow it.
 FIND_PHONE_IBEACON_PREFIX = bytes.fromhex("02155f848136ed6f12e191d80b73d5de6570")
+# A never-paired tag sends the same burst with another UUID (seen 12/17/2026), so
+# only the parts around the UUID are the same on every tag.
+IBEACON_HEADER = b"\x02\x15"
+FIND_PHONE_IBEACON_TAIL = bytes.fromhex("01020304c4")
+IBEACON_LENGTH = 23
 
 # A double-tap produces one ~15 s burst of ~96 identical packets.
 # Because HA's advertisement-history poll runs every 2 s and Wi-Fi proxies can
@@ -256,6 +261,21 @@ def is_smarttrack_advertisement(
         return True
     find_my = (service_data or {}).get(UUID_FIND_MY)
     return find_my is not None and bytes(find_my).startswith(FIND_MY_PRODUCT_PREFIX)
+
+
+def is_button_burst(manufacturer_data: dict[int, bytes] | None) -> bool:
+    """Return True for a double-press advert heard from a known tag's button address.
+
+    The address already says which tag it is, so the iBeacon UUID may be any.
+    """
+    if is_find_phone_advertisement(manufacturer_data):
+        return True
+    apple = bytes((manufacturer_data or {}).get(APPLE_COMPANY_ID, b""))
+    return (
+        len(apple) == IBEACON_LENGTH
+        and apple.startswith(IBEACON_HEADER)
+        and apple.endswith(FIND_PHONE_IBEACON_TAIL)
+    )
 
 
 def is_find_phone_advertisement(manufacturer_data: dict[int, bytes] | None) -> bool:

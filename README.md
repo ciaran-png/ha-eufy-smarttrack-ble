@@ -270,7 +270,7 @@ What you can do:
 ## Good to Know
 
 - **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames use a model-wide static cipher key (proven by pre- and post-`0x0022` `0x0029` ciphertext invariance and standalone `0x0001 + 0x00E4` execution without session negotiation); this also means any Bluetooth central within radio range can trigger the chime on a `T87B0` running `2.6.4`. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
-- **A brand new tag works without the vendor app.** Pull the battery tab and it shows up by itself. Battery, room and Find it were checked on a tag that was never paired. Its button has not been checked yet; the double press was recorded on a tag that had been set up in the vendor app once.
+- **A brand new tag works without the vendor app.** Pull the battery tab and it shows up by itself. Battery, room, Find it and the double press were checked on a tag that was never paired.
 - **Ring stops a little after the configured duration.** The stop is a second connection, which adds a second or two.
 - **`home` means "within Bluetooth range of one of your scanners".** A tag heard through a wall by a single proxy can flicker; add a proxy or use the 15-minute window as your debounce.
 - **Home Assistant's iBeacon Tracker may notice the button burst** and offer it as a separate beacon. It is the same double-tap; ignore that discovery.

@@ -23,7 +23,7 @@ The tag advertises as a connectable BLE peripheral using a Random Static MAC. Th
   - `ADV_IND` every `~2.0–6.0 s` (`connectable = True`, empty primary AD payload to conserve `CR2032` power); `SCAN_RSP` responds to active scans with `T87B0_<XXXX>`.
 
 ### 2.2 Passive Physical Button Double-Tap ("Find Phone" Burst — Zero GATT Connection Needed!)
-When the user **double-taps** the front physical button on a paired tag:
+When the user **double-taps** the front physical button (seen on a paired tag and on a never-paired one):
 1. The `nRF52833` spins up a **15.0-second high-rate (`~150 ms`, ~96 packets) secondary BLE advertising set** on a derived Random Static MAC where each of the lower 3 address bytes is incremented by `+1`:
    - `ADDR_BUTTON = D0:0B:0D:((XX + 1) & 0xFF):((YY + 1) & 0xFF):((ZZ + 1) & 0xFF)`
 2. The advertisement payload is an **Apple iBeacon (`Company ID 0x004C`, Type `0x02`, Length `0x15`)**:
@@ -34,6 +34,7 @@ When the user **double-taps** the front physical button on a paired tag:
    03 04                                              # Minor: 0x0304 (772)
    c4                                                 # Measured Power @ 1m: -60 dBm (int8)
    ```
+   The UUID is not the same on every tag. The one above was read on a tag set up in the vendor app; a never-paired tag sent another UUID with the same major, minor and power (Thu 12/17/2026). Match on the button address and the rest of the payload, not on the UUID. Whether the UUID is per tag or changes with pairing is unknown.
 3. **Why eufy designed it this way:** On iOS, backgrounded apps cannot maintain persistent GATT connections to coin-cell tags without draining the battery, so `Anker eufy` registers a CoreLocation `CLBeaconRegion` for `5f848136-ed6f-12e1-91d8-0b73d5de6570`. For Home Assistant (Linux `BlueZ` and ESPHome BLE proxies, which do **not** strip `0x004C` iBeacons like macOS CoreBluetooth does), any passive BLE scanner detects the double-tap **instantly over the air with zero persistent GATT connection and zero extra battery drain**.
 
 ---

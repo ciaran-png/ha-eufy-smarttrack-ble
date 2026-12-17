@@ -36,6 +36,7 @@ from custom_components.eufy_smarttrack_ble.protocol import (
     decode_firmware,
     decode_tx_power,
     derive_button_address,
+    is_button_burst,
     is_find_phone_advertisement,
     is_smarttrack_advertisement,
     normalize_mac,
@@ -227,6 +228,17 @@ def test_other_find_my_accessories_are_rejected() -> None:
     assert not is_smarttrack_advertisement(None, {UUID_FIND_MY: b"\x38"})
     assert not is_smarttrack_advertisement("Keys", {})
     assert not is_smarttrack_advertisement(None, None)
+
+
+def test_button_burst_from_a_known_tag_accepts_any_uuid() -> None:
+    """A never-paired tag's double press, 12/17/2026: same shape, another UUID."""
+    other_uuid = bytes.fromhex("0215") + bytes(range(16)) + bytes.fromhex("01020304c4")
+    assert is_button_burst({APPLE_COMPANY_ID: other_uuid})
+    assert is_button_burst({APPLE_COMPANY_ID: FIND_PHONE_IBEACON_PREFIX})
+    assert is_button_burst({})
+    assert not is_button_burst({APPLE_COMPANY_ID: other_uuid[:-1]})
+    assert not is_button_burst({APPLE_COMPANY_ID: other_uuid[:-5] + bytes(5)})
+    assert not is_button_burst({APPLE_COMPANY_ID: bytes.fromhex("1219") + bytes(25)})
 
 
 def test_find_phone_burst_recognition() -> None:
@@ -443,7 +455,7 @@ def test_manifest_matches_the_published_contract() -> None:
     manifest = json.loads((COMPONENT / "manifest.json").read_text())
     assert manifest["domain"] == "eufy_smarttrack_ble"
     assert manifest["name"] == "eufy SmartTrack BLE"
-    assert manifest["version"] == "0.2.1"
+    assert manifest["version"] == "0.2.2"
     assert manifest["documentation"] == "https://github.com/ciaran-png/ha-eufy-smarttrack-ble"
     assert manifest["issue_tracker"] == f"{manifest['documentation']}/issues"
     assert manifest["codeowners"] == ["@ciaran-png"]

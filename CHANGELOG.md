@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2, 2026-12-17
+
+- The button now works on a tag that was never in the eufy app. Such a tag sends its double press with a different ID, and it was ignored before.
+
 ## 0.2.1, 2026-12-17
 
 - A new tag is now named with its short id (for example "SmartTrack Link 12AB") as soon as it shows up, so two tags can be told apart.

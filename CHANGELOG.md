@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1, 2026-12-17
+
+- A new tag is now named with its short id (for example "SmartTrack Link 12AB") as soon as it shows up, so two tags can be told apart.
+- Checked on a brand new tag that was never in the eufy app: pull the battery tab and it shows up by itself. Battery, room and Find it work with no pairing.
+
 ## 0.2.0, 2026-12-17
 
 Setup is one click, a dashboard card comes with it, and the tag shows which room it is in.

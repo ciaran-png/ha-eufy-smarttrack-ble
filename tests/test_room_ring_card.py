@@ -299,7 +299,7 @@ async def test_card_becomes_one_resource_with_a_cache_buster() -> None:
     items = hass.data[card_setup.LOVELACE].resources.items
     mine = [i for i in items if i["url"].startswith(frontend.CARD_URL)]
     assert len(mine) == 1 and len(items) == 2
-    assert re.fullmatch(rf"{re.escape(frontend.CARD_URL)}\?v=0\.2\.0-[0-9a-f]{{8}}", mine[0]["url"])
+    assert re.fullmatch(rf"{re.escape(frontend.CARD_URL)}\?v=0\.2\.1-[0-9a-f]{{8}}", mine[0]["url"])
     extra.assert_not_called()
     path_config = hass.http.async_register_static_paths.call_args.args[0][0]
     assert path_config.url_path == frontend.CARD_URL and Path(path_config.path) == CARD_JS

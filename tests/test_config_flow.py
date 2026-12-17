@@ -128,6 +128,26 @@ async def test_discovery_by_find_my_service_data_without_a_name(
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def test_a_new_tag_whose_name_comes_a_moment_later_shows_its_short_id(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """Seen on a real new tag, 12/17/2026: first advert without a name, then the scan response."""
+    answers = [None, pairing_advert(), idle_advert()]
+    with patch(
+        "custom_components.eufy_smarttrack_ble.config_flow.bluetooth.async_last_service_info",
+        side_effect=lambda *_a, **_k: answers.pop(0) if len(answers) > 1 else answers[0],
+    ):
+        result = await _discover(hass, pairing_advert())
+        assert result["description_placeholders"] == {"name": "SmartTrack Link ABCD"}
+        flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
+        assert flow["context"]["title_placeholders"] == {"name": "SmartTrack Link ABCD"}
+        with scanners():
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["title"] == "SmartTrack Link ABCD"
+    assert result["data"] == {CONF_ADDRESS: TAG_ADDRESS, CONF_LOCAL_NAME: TAG_LOCAL_NAME}
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 @pytest.mark.parametrize(
     "info_kwargs",
     [

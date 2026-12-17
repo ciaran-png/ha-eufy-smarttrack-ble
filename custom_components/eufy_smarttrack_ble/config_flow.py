@@ -55,6 +55,8 @@ CONF_DASHBOARD = "dashboard"
 CONF_RING_DURATION = "ring_duration"
 CARD_TYPE = "custom:eufy-tag-card"
 SEARCH_TIMEOUT_SECONDS = 60
+# A new tag names itself a moment after its first advert.
+NAME_WAIT_SECONDS = 3.0
 BLUETOOTH_SETUP_URL = (
     "https://my.home-assistant.io/redirect/config_flow_start/?domain=bluetooth"
 )
@@ -159,9 +161,29 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._address = normalize_mac(discovery_info.address)
         self._local_name = _local_name(discovery_info)
+        await self._async_learn_name(NAME_WAIT_SECONDS)
         self.context["title_placeholders"] = {"name": self._title}
         await _async_load_card(self.hass)
         return await self.async_step_bluetooth_confirm()
+
+    async def _async_learn_name(self, wait: float) -> None:
+        """Pick up the tag's own name, so two tags can be told apart.
+
+        The first advert of a new tag carries no name; the scan response that
+        does follows within milliseconds. Look again for up to ``wait`` seconds.
+        """
+        if self._address is None:
+            return
+        deadline = self.hass.loop.time() + wait
+        while self._local_name is None:
+            info = bluetooth.async_last_service_info(
+                self.hass, self._address, connectable=False
+            )
+            if info is not None:
+                self._local_name = _local_name(info)
+            if self._local_name is not None or self.hass.loop.time() >= deadline:
+                return
+            await asyncio.sleep(0.25)
 
     async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -169,7 +191,9 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
         """One confirm, no fields. The name can be changed later like any device."""
         assert self._address is not None
         if user_input is not None:
+            await self._async_learn_name(0)
             return await self._async_ask_card_or_create()
+        await self._async_learn_name(0)
         self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",

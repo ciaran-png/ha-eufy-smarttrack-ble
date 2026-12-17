@@ -485,3 +485,18 @@ async def test_reconfigure_needs_the_tag_turned_on(hass: HomeAssistant, tag: Fak
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "not_loaded"
+
+
+@pytest.mark.parametrize("base", ["ready", "ready_listen"])
+def test_every_done_screen_has_its_card_variants(base: str) -> None:
+    """card_setup turns a done screen into <base>_card or <base>_card_failed."""
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    folder = Path(config_flow.__file__).parent
+    for name in ("strings.json", "translations/en.json"):
+        texts = json.loads((folder / name).read_text(encoding="utf-8"))["config"]["create_entry"]
+        assert {base, f"{base}_card", f"{base}_card_failed"} <= texts.keys()
+        assert "{dashboard}" in texts[f"{base}_card"] and "{dashboard}" in texts[f"{base}_card_failed"]
+        if base == "ready_listen":
+            assert all("Find it is ready" not in texts[k] for k in (base, f"{base}_card", f"{base}_card_failed"))

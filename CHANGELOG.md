@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0, 2026-12-17
+
+Setup is one click, a dashboard card comes with it, and the tag shows which room it is in.
 
 ### Setup
 - One click from the Discovered card: **Add**, then **Submit**. No name field and no address.
@@ -23,3 +25,7 @@
 
 ### Requirements
 - The manifest now depends on `frontend`, `http` and `lovelace` to serve the card.
+
+### What was checked
+- On one real tag after the update: battery, room, the card, and Find it. One ring right after a restart was not answered; the next two were answered in 8 and 10 seconds and stopped on time.
+- The setup screens were tested with a pretend tag in a private Home Assistant.

@@ -12,7 +12,10 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
 </p>
 
-![The eufy tag card on a Home Assistant dashboard](docs/images/eufy-tag-card.png)
+<p align="center">
+  <img alt="The eufy tag card: SmartTrack Link 0004, Garage, heard just now, battery full, last double press, Find it" src="docs/images/card.png" width="520"><br>
+  <sub>The card that comes with the integration, shown with a pretend tag.</sub>
+</p>
 
 ## Why This Exists
 

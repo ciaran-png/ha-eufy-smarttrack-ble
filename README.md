@@ -133,7 +133,7 @@ Press **Find it** on the card, or **Ring Tag** on the device page. The tag shoul
 
 ## Dashboard card
 
-The integration brings its own card, **eufy tag**. Nothing to download. When a tag is set up, the integration adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag). If your resources are set in YAML, it loads the card another way instead.
+The integration brings its own card, **eufy tag**. Nothing to download. When a tag is set up, the integration adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag and added again as soon as Home Assistant finds a tag). If your resources are set in YAML, it loads the card another way instead.
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard, choose **Edit**, then **Add card**. Pick any of the tag's sensors, then scroll the suggestions down to **eufy tag** under **Community**. Or choose **By card** and search for **eufy tag**. The only setting you need is the tag.
 

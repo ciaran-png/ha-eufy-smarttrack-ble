@@ -205,6 +205,31 @@ async def test_unanswered_automatic_stop_says_so(hass: HomeAssistant, tag: FakeT
     assert attrs["stop_failed"] is False and attrs["ringing"] is False
 
 
+async def test_unanswered_stop_says_the_tag_may_still_ring(hass: HomeAssistant, tag: FakeTag) -> None:
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator_of(entry).async_set_ring_duration(30)
+    await press(hass, "ring")
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        pytest.raises(HomeAssistantError, match="did not answer"),
+    ):
+        await press(hass, "stop_ring")
+    attrs = _ring_attrs(hass)
+    assert attrs["stop_failed"] is True and attrs["ringing"] is True
+
+
+async def test_unanswered_stop_without_a_ring_changes_nothing(hass: HomeAssistant, tag: FakeTag) -> None:
+    await setup_tag_in_range(hass, tag)
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        pytest.raises(HomeAssistantError),
+    ):
+        await press(hass, "stop_ring")
+    assert _ring_attrs(hass)["stop_failed"] is False
+
+
 # --- Last seen -------------------------------------------------------------------
 
 

@@ -744,7 +744,16 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
     async def async_stop_ring(self) -> None:
         """Silence the buzzer now and drop any pending automatic stop."""
         self._cancel_auto_stop()
-        await self._async_gatt_session(RING_STOP_PAYLOAD)
+        try:
+            await self._async_gatt_session(RING_STOP_PAYLOAD)
+        except HomeAssistantError:
+            if self.state.ring_started is not None:
+                # The automatic stop is cancelled and the stop got no answer:
+                # the tag may still be ringing, so say that instead of a countdown.
+                self.state.ring_stop_failed = True
+                if not self._stopping:
+                    self.async_update_listeners()
+            raise
         self._clear_ring()
 
     @callback

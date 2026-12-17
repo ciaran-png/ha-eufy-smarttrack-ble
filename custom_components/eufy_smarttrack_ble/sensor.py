@@ -1,9 +1,10 @@
 """Sensors for the SmartTrack Link."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import datetime as dt
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -56,6 +57,14 @@ SENSORS: tuple[SmartTrackSensorDescription, ...] = (
         translation_key="nearest_scanner",
         icon="mdi:bluetooth-audio",
         value_fn=lambda s: s.scanner_name,
+    ),
+    SmartTrackSensorDescription(
+        key="last_seen",
+        translation_key="last_seen",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        # To the minute, so an idle tag writes at most once a minute.
+        value_fn=lambda s: s.last_seen_minute,
     ),
     SmartTrackSensorDescription(
         key="last_button_press",
@@ -118,3 +127,16 @@ class SmartTrackSensor(SmartTrackEntity, SensorEntity):
     def native_value(self) -> int | str | dt.datetime | None:
         """Return the sensor value."""
         return self.entity_description.value_fn(self.coordinator.state)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """The receiver sensor carries the room that receiver sits in.
+
+        ``room`` is the Home Assistant area of the adapter or proxy that heard
+        the tag last, absent when that device has no area. It stays while the
+        tag is away, so it reads as the room the tag was last heard in.
+        """
+        if self.entity_description.key != "nearest_scanner":
+            return None
+        room = self.coordinator.state.room
+        return {"room": room} if room else None

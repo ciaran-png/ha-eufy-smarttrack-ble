@@ -19,6 +19,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -98,6 +99,58 @@ def scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | None
         if cleaned:
             return cleaned
     return source
+
+
+def _receiver_devices(registry: dr.DeviceRegistry, source: str) -> list[dr.DeviceEntry]:
+    """Return the registry devices that carry the receiver's address."""
+    found: list[dr.DeviceEntry] = []
+    for connection in (
+        (dr.CONNECTION_BLUETOOTH, source.upper()),
+        (dr.CONNECTION_NETWORK_MAC, source.lower()),
+    ):
+        if hasattr(registry, "async_get_devices"):  # Home Assistant 2026.12 and later.
+            matches = registry.async_get_devices(connections={connection})
+        else:
+            matches = [d for d in [registry.async_get_device(connections={connection})] if d]
+        found.extend(d for d in matches if d not in found)
+    return found
+
+
+def scanner_room_name(hass: HomeAssistant, source: str | None) -> str | None:
+    """Return the room (area) of the adapter or proxy that heard the tag.
+
+    The same lookup as the DEWALT and Milwaukee integrations. A proxy shows
+    up as an ESPHome device and a bluetooth device, and the room can sit on
+    either. Look at the devices with the receiver's address first, then the
+    device they hang off (via_device_id), then the other devices of the same
+    config entry. Every step is an indexed lookup, so this is cheap enough to
+    run on each advert, and a proxy moved to another room shows at once.
+    """
+    if not source:
+        return None
+    registry = dr.async_get(hass)
+    devices = _receiver_devices(registry, source)
+    area_id = next((d.area_id for d in devices if d.area_id), None)
+    if area_id is None:
+        for device in devices:
+            via = getattr(device, "via_device_id", None)
+            parent = registry.async_get(via) if via else None
+            if parent is not None and parent.area_id:
+                area_id = parent.area_id
+                break
+    if area_id is None:
+        for device in devices:
+            for entry_id in getattr(device, "config_entries", ()) or ():
+                siblings = dr.async_entries_for_config_entry(registry, entry_id)
+                area_id = next((d.area_id for d in siblings if d.area_id), None)
+                if area_id:
+                    break
+            if area_id:
+                break
+    if area_id is None:
+        return None
+    area = ar.async_get(hass).async_get_area(area_id)
+    return area.name if area else None
 
 
 class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
@@ -191,9 +244,26 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 cancel_on_shutdown=True,
             )
         )
+        for event_type in (
+            dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            ar.EVENT_AREA_REGISTRY_UPDATED,
+        ):
+            self._unsubs.append(
+                self.hass.bus.async_listen(event_type, self._async_on_registry_changed)
+            )
         self._unsub_stop = self.hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._async_on_hass_stop
         )
+
+    @callback
+    def _async_on_registry_changed(self, _event: Event) -> None:
+        """A proxy moved to another room, or a room was renamed: show it now."""
+        if self._stopping or self.state.source is None:
+            return
+        room = scanner_room_name(self.hass, self.state.source)
+        if room != self.state.room:
+            self.state.room = room
+            self.async_update_listeners()
 
     def _seed_button_debouncer(self) -> None:
         """Make sure a burst counted before a reload is not counted again.
@@ -300,6 +370,8 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             self.state.scanner_name = scanner_friendly_name(
                 self.hass, service_info.source
             )
+            # A receiver without a room clears the room; an away tag keeps it.
+            self.state.room = scanner_room_name(self.hass, service_info.source)
         else:
             self._clear_live_signal()
 
@@ -520,7 +592,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="command_failed",
-                    translation_placeholders={"name": self.state.name, "error": detail},
+                    translation_placeholders={"name": self.state.name},
                 ) from err
             finally:
                 if client is not None:
@@ -655,6 +727,13 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         seconds = (
             self.state.ring_duration if duration is None else clamp_ring_duration(duration)
         )
+        # The tag answered the ring command, so it is ringing now.
+        now = dt_util.utcnow()
+        self.state.ring_started = now
+        self.state.ring_ends = now + timedelta(seconds=seconds) if seconds > 0 else None
+        self.state.ring_stop_failed = False
+        if not self._stopping:
+            self.async_update_listeners()
         if seconds > 0 and not self._stopping:
             self._auto_stop_task = self.entry.async_create_background_task(
                 self.hass,
@@ -666,6 +745,16 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         """Silence the buzzer now and drop any pending automatic stop."""
         self._cancel_auto_stop()
         await self._async_gatt_session(RING_STOP_PAYLOAD)
+        self._clear_ring()
+
+    @callback
+    def _clear_ring(self) -> None:
+        """The tag answered the stop command."""
+        self.state.ring_started = None
+        self.state.ring_ends = None
+        self.state.ring_stop_failed = False
+        if not self._stopping:
+            self.async_update_listeners()
 
     async def async_refresh_telemetry(self) -> None:
         """Read battery, firmware and TX power now (one short connection)."""
@@ -694,10 +783,16 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 if not self._stopping:
                     await asyncio.sleep(1.0)
                     await self._async_gatt_session(RING_STOP_PAYLOAD)
+            self._clear_ring()
         except HomeAssistantError as err:
             _LOGGER.warning(
                 "Could not stop the ring on %s automatically: %s", self.state.name, err
             )
+            # The stop got no answer: the tag may still be ringing. Say so
+            # rather than going back to Find it as if it had stopped.
+            self.state.ring_stop_failed = True
+            if not self._stopping:
+                self.async_update_listeners()
         finally:
             if self._auto_stop_task is asyncio.current_task():
                 self._auto_stop_task = None

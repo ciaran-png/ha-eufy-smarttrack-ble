@@ -5,6 +5,8 @@ advertisement de-duplication a live install does. GATT is a scripted fake tag.
 """
 from __future__ import annotations
 
+import logging
+
 import asyncio
 from datetime import timedelta
 import json
@@ -144,6 +146,7 @@ async def test_setup_creates_every_entity_without_connecting(
         "sensor.keys_battery_level",
         "sensor.keys_button_press_count",
         "sensor.keys_last_button_press",
+        "sensor.keys_last_seen",
         "sensor.keys_nearest_scanner",
         "sensor.keys_signal_strength",
         "sensor.keys_tx_power",
@@ -412,7 +415,7 @@ async def test_tag_heard_only_by_a_passive_scanner_is_not_connected_to(
 
     assert tag.connect_calls == []
     assert hass.states.get("device_tracker.keys").state == "home"
-    with pytest.raises(HomeAssistantError, match="not in range of a connectable"):
+    with pytest.raises(HomeAssistantError, match="is out of reach"):
         await press(hass, "ring")
     assert tag.connect_calls == []
 
@@ -448,7 +451,7 @@ async def test_refresh_button_and_unknown_battery_byte(hass: HomeAssistant, tag:
 
     for uuid in FAST_READS:
         del tag.characteristics[uuid]
-    with pytest.raises(HomeAssistantError, match="no telemetry characteristic"):
+    with pytest.raises(HomeAssistantError, match="did not answer"):
         await press(hass, "refresh_telemetry")
     assert tag.disconnects == 2
 
@@ -546,15 +549,26 @@ async def test_replies_split_across_indications_are_reassembled(
     [("answer_connect", "no 0x0801 reply", 1), ("answer_ring", "no 0x08E4 reply", 2)],
 )
 async def test_missing_acknowledgement_fails_and_still_disconnects(
-    hass: HomeAssistant, tag: FakeTag, missing: str, message: str, writes: int
+    hass: HomeAssistant,
+    tag: FakeTag,
+    missing: str,
+    message: str,
+    writes: int,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """No answer is an error in plain words; the protocol detail goes to the log."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.eufy_smarttrack_ble")
     entry = await setup_tag_in_range(hass, tag)
     setattr(tag, missing, False)
     with (
         patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
-        pytest.raises(HomeAssistantError, match=message),
+        pytest.raises(HomeAssistantError, match="Keys did not answer") as err,
     ):
         await press(hass, "ring")
+    assert "0x" not in str(err.value)
+    assert message in caplog.text
+    ring = hass.states.get("button.keys_ring_tag").attributes
+    assert ring["ringing"] is False  # never shown as ringing without an answer
 
     assert len(tag.writes) == writes
     assert [op[0] for op in tag.ops][-2:] == ["stop_notify", "disconnect"]
@@ -564,14 +578,14 @@ async def test_missing_acknowledgement_fails_and_still_disconnects(
 async def test_connection_failure_is_reported(hass: HomeAssistant, tag: FakeTag) -> None:
     await setup_tag_in_range(hass, tag)
     tag.connect_error = BleakError("device disappeared")
-    with pytest.raises(HomeAssistantError, match="device disappeared"):
+    with pytest.raises(HomeAssistantError, match="Keys did not answer"):
         await press(hass, "ring")
     assert tag.ops == []
 
 
 async def test_ring_out_of_range_raises(hass: HomeAssistant, tag: FakeTag) -> None:
     await setup_entry(hass, make_entry())
-    with pytest.raises(HomeAssistantError, match="Keys is not in range"):
+    with pytest.raises(HomeAssistantError, match="Keys is out of reach"):
         await press(hass, "ring")
     assert tag.connect_calls == []
 
@@ -981,7 +995,7 @@ async def test_service_validation(hass: HomeAssistant, tag: FakeTag) -> None:
         await hass.services.async_call(DOMAIN, "stop_ring", {}, blocking=True)
 
     assert await hass.config_entries.async_unload(entry.entry_id)
-    with pytest.raises(ServiceValidationError, match="Keys is not loaded"):
+    with pytest.raises(ServiceValidationError, match="Keys is turned off"):
         await hass.services.async_call(DOMAIN, "ring", {ATTR_DEVICE_ID: device.id}, blocking=True)
     assert tag.connect_calls == []
 

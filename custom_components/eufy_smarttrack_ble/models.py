@@ -49,6 +49,25 @@ class SmartTrackState:
     # User setting.
     ring_duration: int = DEFAULT_RING_DURATION
 
+    # Live only, never stored. ``room`` is the area of the receiver that heard
+    # the tag last; it is kept while the tag is away so the card can say
+    # where it was last heard.
+    room: str | None = None
+    # Home Assistant's own record of a ring: set when the tag answers the
+    # ring command, cleared when it answers the stop. The tag never reports
+    # whether it is ringing. ``ring_ends`` is None for a ring with no
+    # automatic stop (duration 0), whose end only the tag knows.
+    ring_started: dt.datetime | None = None
+    ring_ends: dt.datetime | None = None
+    ring_stop_failed: bool = False
+
+    @property
+    def last_seen_minute(self) -> dt.datetime | None:
+        """Return when the tag was last heard, to the minute (fewer writes)."""
+        if self.last_seen is None:
+            return None
+        return self.last_seen.replace(second=0, microsecond=0)
+
     @property
     def battery_percent(self) -> int | None:
         """Return the percentage that stands for the coarse battery level."""

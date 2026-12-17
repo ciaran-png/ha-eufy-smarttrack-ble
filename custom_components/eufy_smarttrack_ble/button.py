@@ -1,8 +1,9 @@
 """Ring, stop and refresh buttons for the SmartTrack Link."""
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.const import EntityCategory
@@ -72,3 +73,23 @@ class SmartTrackButton(SmartTrackEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Run the action."""
         await self.entity_description.press_fn(self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """On Ring Tag: Home Assistant's record of the last ring it sent.
+
+        The tag does not report whether it is ringing. ``ringing`` is True
+        from the tag's answer to the ring command until its answer to a stop.
+        ``ring_ends`` is when the automatic stop is due, None when the ring
+        has no automatic stop. ``stop_failed`` is True when the automatic
+        stop got no answer, so the tag may still be ringing.
+        """
+        if self.entity_description.key != "ring":
+            return None
+        state = self.coordinator.state
+        return {
+            "ringing": state.ring_started is not None,
+            "ring_started": state.ring_started.isoformat() if state.ring_started else None,
+            "ring_ends": state.ring_ends.isoformat() if state.ring_ends else None,
+            "stop_failed": state.ring_stop_failed,
+        }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3, 2026-12-17
+
+Changed after review in the HACS store submission.
+
+- Adding the card to a dashboard during setup now only ever appends it. If the dashboard already has this tag's card, nothing is added. Otherwise the card goes at the end of the dashboard's first view that can hold cards, and every card already there is left exactly as it was. Before, a card left behind by a removed tag was pointed at the new one, which changed a card the setup screen had not mentioned. The setup screen now says what happens.
+
 ## 0.2.2, 2026-12-17
 
 - The button now works on a tag that was never in the eufy app. Such a tag sends its double press with a different ID, and it was ignored before.

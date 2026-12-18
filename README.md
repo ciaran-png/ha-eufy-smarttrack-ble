@@ -121,7 +121,7 @@ Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/cu
 ### 2. Add your tag
 
 1. Open **Settings > Devices & services**. A tag Home Assistant can hear shows up under **Discovered** as "SmartTrack Link 0A1B". Choose **Add**, then **Submit**. That is all: no name, no address, no account.
-2. If you have a dashboard you edited yourself, Home Assistant asks once whether to put the tag's card on it. Pick one, or **Not now**.
+2. If you have a dashboard you edited yourself, Home Assistant asks once whether to put the tag's card on it. Pick one, or **Not now**. The card is added at the end of that dashboard's first view that can hold cards, and nothing else on the dashboard is changed.
 3. On the last screen, name the device (for example **Keys**) and pick its area. Entity ids follow the name.
 
 **Not in Discovered?** Choose **Add integration > eufy SmartTrack BLE**. With one tag in range it goes straight to that tag; with several it lists them, closest first. With none it listens for up to a minute: keep the tag close to a Bluetooth adapter or proxy and **press its button twice quickly**. A new or reset tag also shows up for 3 minutes after a 2 second hold. If nothing is heard, choose **Listen again** or **Enter the tag's address**.

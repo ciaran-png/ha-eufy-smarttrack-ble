@@ -155,7 +155,7 @@ layout: full          # or compact
 
 **Heard times.** Home Assistant passes on an advert only when it changes, and an idle tag sends the same one over and over, so the integration reads the advert history every 30 seconds, and **Last Seen** is kept to the minute. "Heard just now" can therefore be up to a minute and a half old.
 
-Limits: the card is added for you only to a dashboard you have edited yourself, the automatic suggestion needs Home Assistant 2026.6 or later, and Google Cast gets the card only through dashboard resources (not tried here).
+Limits: the card is added for you only to a dashboard you have edited yourself, and Google Cast gets the card only through dashboard resources (not tried here).
 
 ## Automation Examples
 

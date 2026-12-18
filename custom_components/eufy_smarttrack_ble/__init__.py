@@ -35,9 +35,12 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the domain services once and load the dashboard card early."""
+    """Register the domain services once.
+
+    The card is registered from async_setup_entry, not here: an ignored tag
+    also runs async_setup, and it must not touch the dashboard resources.
+    """
     async_register_services(hass)
-    await _async_register_card(hass)
     return True
 
 
@@ -53,10 +56,10 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: SmartTrackConfigEntry) -> bool:
     """Set up one SmartTrack Link tag from a config entry."""
-    if hass.data.get(f"{DOMAIN}_card_registered") == "resource":
-        # Puts the card resource back if the last tag was removed and a new
-        # one added in this run.
-        await _async_register_card(hass)
+    # Serves the card and adds its resource once a tag exists. Safe to repeat
+    # per tag; also puts the resource back if the last tag was removed and a
+    # new one added in this run.
+    await _async_register_card(hass)
     coordinator = SmartTrackCoordinator(hass, entry)
     await coordinator.async_start()
     entry.runtime_data = coordinator

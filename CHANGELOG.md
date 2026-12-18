@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5, 2026-12-17
+
+- Ignoring a tag on the Discovered card no longer adds the card to the dashboard resources. Home Assistant loads the integration for an ignored tag, so the card now waits until a tag is actually added.
+- README: dropped a stale Home Assistant version note from the card limits.
+
 ## 0.2.4, 2026-12-17
 
 Changed after review in the HACS store submission.

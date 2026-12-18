@@ -140,6 +140,28 @@ async def test_dashboards_are_untouched_until_a_tag_is_added(
     register.assert_awaited()
 
 
+async def test_ignoring_a_tag_adds_no_dashboard_resource(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """Ignore on the Discovered card loads the integration but adds no resource.
+
+    Home Assistant runs async_setup for an ignored entry and never calls
+    async_remove_entry for one, so the card must wait for a real tag.
+    """
+    from custom_components.eufy_smarttrack_ble import frontend  # noqa: PLC0415
+
+    with patch.object(frontend, "async_register_card", AsyncMock()) as register:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_IGNORE},
+            data={"unique_id": TAG_ADDRESS, "title": "Keys"},
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        assert DOMAIN in hass.config.components
+        register.assert_not_awaited()
+
+
 async def test_discovery_by_find_my_service_data_without_a_name(
     hass: HomeAssistant, tag: FakeTag
 ) -> None:

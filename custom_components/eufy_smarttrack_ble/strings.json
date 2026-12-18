@@ -51,16 +51,6 @@
         "data_description": {
           "dashboard": "Choose Not now to add it yourself later."
         }
-      },
-      "reconfigure": {
-        "title": "Change settings for {name}",
-        "description": "Most people never need to change this.",
-        "data": {
-          "ring_duration": "Find it rings for"
-        },
-        "data_description": {
-          "ring_duration": "Home Assistant stops the ring after this many seconds. 0 lets the tag stop by itself. Same as the tag's Ring Duration setting."
-        }
       }
     },
     "progress": {
@@ -78,9 +68,7 @@
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
       "already_in_progress": "This tag is already being set up in another window.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
-      "not_supported": "This Bluetooth device is not a eufy SmartTrack Link.",
-      "not_loaded": "{name} is turned off right now. Turn it back on under Settings, Devices and services, then try again.",
-      "reconfigure_successful": "Saved."
+      "not_supported": "This Bluetooth device is not a eufy SmartTrack Link."
     },
     "error": {
       "invalid_mac": "The address is 12 characters from 0 to 9 and A to F, for example AA:BB:CC:DD:EE:FF."

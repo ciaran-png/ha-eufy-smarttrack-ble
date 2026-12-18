@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4, 2026-12-17
+
+Changed after review in the HACS store submission.
+
+- The card is added to the dashboard resources only when you add a tag. Before, a tag shown in Discovered, or the Add integration dialog opening, already added it, so an ignored or unfinished setup left a resource behind. Removing the last tag still removes it.
+- Reconfigure is removed. It only changed how long Find it rings, which is the tag's Ring Duration setting on its device page. Nothing else changes: existing tags keep their ring length.
+- The README leads with finding the integration in HACS; adding it as a custom repository is the fallback.
+- If an earlier version showed a tag in Discovered and you never added it, Settings > Dashboards > Resources may hold an entry for `/eufy_smarttrack_ble/frontend/eufy-tag-card.js` with no tag set up. It is safe to delete by hand; with no tag there is nothing the integration can run to clean it up.
+
 ## 0.2.3, 2026-12-17
 
 Changed after review in the HACS store submission.

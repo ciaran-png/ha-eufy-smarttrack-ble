@@ -129,7 +129,7 @@ Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/cu
 
 **Proxies that only listen.** Home Assistant says so before it starts. Where the tag is and its button work through them; **Find it** and the battery need an adapter or proxy that can connect. A paired tag only says its name when a scanner asks, so a listen-only setup finds it by the double press, or you type its address (a Bluetooth scanner app or an ESPHome proxy log shows it next to the name `T87B0_XXXX`). Finding a tag by its double press is built from the protocol notes and the test suite; it has not been tried on the real tag yet.
 
-**Settings later.** **Reconfigure** on the integration entry changes how long **Find it** rings (the same value as the Ring Duration entity).
+**Settings later.** How long **Find it** rings is the tag's **Ring Duration** setting, on its device page under Configuration.
 
 ### 3. Try it
 
@@ -137,7 +137,7 @@ Press **Find it** on the card, or **Ring Tag** on the device page. The tag shoul
 
 ## Dashboard card
 
-The integration brings its own card, **eufy tag**. Nothing to download. When a tag is set up, the integration adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag and added again as soon as Home Assistant finds a tag). If your resources are set in YAML, it loads the card another way instead.
+The integration brings its own card, **eufy tag**. Nothing to download. When you add a tag, the integration adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag). A tag that is only shown in Discovered, ignored or not finished in the setup dialog changes nothing there. If your resources are set in YAML, it loads the card another way instead.
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard, choose **Edit**, then **Add card**. Pick any of the tag's sensors, then scroll the suggestions down to **eufy tag** under **Community**. Or choose **By card** and search for **eufy tag**. The only setting you need is the tag.
 
@@ -151,7 +151,7 @@ layout: full          # or compact
 
 **Give each Bluetooth proxy and adapter a room** under Settings, Devices and services, so the card can say which room the tag is in. The **Nearest Scanner** sensor carries it as a `room` attribute.
 
-**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard before the tag was set up, refresh it once. With resources set in YAML, a tab opened before Home Assistant first found the tag needs one refresh. "Configuration error" where the card should be means the same: refresh.
+**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard before the tag was set up, refresh it once. With resources set in YAML, a tab opened before the first tag was added needs one refresh. "Configuration error" where the card should be means the same: refresh.
 
 **Heard times.** Home Assistant passes on an advert only when it changes, and an idle tag sends the same one over and over, so the integration reads the advert history every 30 seconds, and **Last Seen** is kept to the minute. "Heard just now" can therefore be up to a minute and a half old.
 

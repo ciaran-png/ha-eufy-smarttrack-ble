@@ -17,12 +17,9 @@ from homeassistant.components.bluetooth import (
     BluetoothScanningMode,
     BluetoothServiceInfoBleak,
 )
-from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.helpers.selector import (
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -32,13 +29,7 @@ from homeassistant.helpers.selector import (
 import voluptuous as vol
 
 from .card_setup import NOT_NOW, async_dashboard_choices, async_finish_card, pick_default
-from .const import (
-    CONF_LOCAL_NAME,
-    DEFAULT_NAME,
-    DOMAIN,
-    MAX_RING_DURATION,
-    MIN_RING_DURATION,
-)
+from .const import CONF_LOCAL_NAME, DEFAULT_NAME, DOMAIN
 from .protocol import (
     APPLE_COMPANY_ID,
     LOCAL_NAME_PREFIX,
@@ -52,7 +43,6 @@ _LOGGER = logging.getLogger(__name__)
 
 MANUAL_ENTRY = "manual"
 CONF_DASHBOARD = "dashboard"
-CONF_RING_DURATION = "ring_duration"
 CARD_TYPE = "custom:eufy-tag-card"
 SEARCH_TIMEOUT_SECONDS = 60
 # A new tag names itself a moment after its first advert.
@@ -119,16 +109,6 @@ def _heard_ago(info: BluetoothServiceInfoBleak) -> str:
     return f"heard {minutes} minute{'s' if minutes != 1 else ''} ago"
 
 
-async def _async_load_card(hass: Any) -> None:
-    """Make sure dashboards load the card. Never stops the setup dialog."""
-    try:
-        from .frontend import async_register_card  # noqa: PLC0415
-
-        await async_register_card(hass)
-    except Exception:  # noqa: BLE001
-        _LOGGER.debug("Could not load the card", exc_info=True)
-
-
 class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
     """Add a tag from the Discovered card, by listening, or by its address."""
 
@@ -163,7 +143,6 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
         self._local_name = _local_name(discovery_info)
         await self._async_learn_name(NAME_WAIT_SECONDS)
         self.context["title_placeholders"] = {"name": self._title}
-        await _async_load_card(self.hass)
         return await self.async_step_bluetooth_confirm()
 
     async def _async_learn_name(self, wait: float) -> None:
@@ -217,7 +196,6 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
                 reason="no_bluetooth",
                 description_placeholders={"url": BLUETOOTH_SETUP_URL},
             )
-        await _async_load_card(self.hass)
         if bluetooth.async_scanner_count(self.hass, connectable=True) == 0:
             return await self.async_step_listen_only()
         return await self._async_pick_or_search()
@@ -439,38 +417,3 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Could not add the card", exc_info=True)
             return result
-
-    # --- Reconfigure ----------------------------------------------------------
-
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Change how long Find it rings. The address never changes here."""
-        entry = self._get_reconfigure_entry()
-        if entry.state is not ConfigEntryState.LOADED:
-            return self.async_abort(
-                reason="not_loaded", description_placeholders={"name": entry.title}
-            )
-        coordinator = entry.runtime_data
-        if user_input is not None:
-            coordinator.async_set_ring_duration(user_input[CONF_RING_DURATION])
-            return self.async_abort(reason="reconfigure_successful")
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_RING_DURATION, default=coordinator.state.ring_duration
-                    ): NumberSelector(
-                        NumberSelectorConfig(
-                            min=MIN_RING_DURATION,
-                            max=MAX_RING_DURATION,
-                            step=1,
-                            unit_of_measurement="seconds",
-                            mode=NumberSelectorMode.BOX,
-                        )
-                    )
-                }
-            ),
-            description_placeholders={"name": entry.title},
-        )

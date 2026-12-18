@@ -115,6 +115,31 @@ async def test_discovered_tag_is_one_click(hass: HomeAssistant, tag: FakeTag) ->
     assert hass.states.get("button.smarttrack_link_abcd_ring_tag") is not None
 
 
+async def test_dashboards_are_untouched_until_a_tag_is_added(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """A Discovered card or an open dialog adds no dashboard resource.
+
+    Only adding a tag does, so an ignored or cancelled setup leaves nothing behind.
+    """
+    from custom_components.eufy_smarttrack_ble import frontend  # noqa: PLC0415
+
+    with patch.object(frontend, "async_register_card", AsyncMock()) as register:
+        discovered = await _discover(hass, idle_advert())
+        assert discovered["step_id"] == "bluetooth_confirm"
+        with scanners(), heard(None):
+            dialog = await _user(hass)
+            assert dialog["type"] is FlowResultType.SHOW_PROGRESS  # listening
+            await hass.async_block_till_done()
+            hass.config_entries.flow.async_abort(dialog["flow_id"])
+            register.assert_not_awaited()
+
+            result = await hass.config_entries.flow.async_configure(discovered["flow_id"], {})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done(wait_background_tasks=True)
+    register.assert_awaited()
+
+
 async def test_discovery_by_find_my_service_data_without_a_name(
     hass: HomeAssistant, tag: FakeTag
 ) -> None:
@@ -479,32 +504,24 @@ async def test_card_failure_after_setup_keeps_the_entry(hass: HomeAssistant, tag
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-# --- Reconfigure ---------------------------------------------------------------
+# --- Settings -------------------------------------------------------------------
 
 
-async def test_reconfigure_changes_the_ring_length(hass: HomeAssistant, tag: FakeTag) -> None:
+async def test_ring_length_is_the_entity_not_a_reconfigure_dialog(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """The entry holds only the address; Ring Duration is a config entity."""
     entry = make_entry()
     await setup_entry(hass, entry)
-    result = await entry.start_reconfigure_flow(hass)
-    assert result["type"] is FlowResultType.FORM and result["step_id"] == "reconfigure"
-    assert result["description_placeholders"] == {"name": "Keys"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"ring_duration": 12}
+    assert not entry.supports_reconfigure
+    assert not entry.supports_options
+    await hass.services.async_call(
+        "number", "set_value",
+        {"entity_id": "number.keys_ring_duration", "value": 12},
+        blocking=True,
     )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reconfigure_successful"
     assert entry.runtime_data.state.ring_duration == 12
-    await hass.async_block_till_done()
-    assert hass.states.get("number.keys_ring_duration").state == "12"
-    assert entry.unique_id == TAG_ADDRESS and entry.data == {CONF_ADDRESS: TAG_ADDRESS}
-
-
-async def test_reconfigure_needs_the_tag_turned_on(hass: HomeAssistant, tag: FakeTag) -> None:
-    entry = make_entry()
-    entry.add_to_hass(hass)  # never set up
-    result = await entry.start_reconfigure_flow(hass)
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "not_loaded"
+    assert entry.data == {CONF_ADDRESS: TAG_ADDRESS}
 
 
 @pytest.mark.parametrize("base", ["ready", "ready_listen"])

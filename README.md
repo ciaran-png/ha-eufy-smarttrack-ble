@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hacs/integration"><img alt="HACS: Custom" src="https://img.shields.io/badge/HACS-Custom-41BDF5"></a>
+  <a href="https://github.com/hacs/integration"><img alt="HACS: Integration" src="https://img.shields.io/badge/HACS-Integration-41BDF5"></a>
   <a href="https://github.com/ciaran-png/ha-eufy-smarttrack-ble/actions/workflows/validate.yml"><img alt="Hassfest" src="https://img.shields.io/github/actions/workflow/status/ciaran-png/ha-eufy-smarttrack-ble/validate.yml?branch=main&label=hassfest"></a>
   <a href="https://github.com/ciaran-png/ha-eufy-smarttrack-ble/actions/workflows/validate.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/ciaran-png/ha-eufy-smarttrack-ble/validate.yml?branch=main&label=tests"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
@@ -110,9 +110,10 @@ Two details make it dependable:
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-eufy-smarttrack-ble&category=integration)
 
-1. Open **HACS → ⋮ → Custom repositories**.
-2. Add `https://github.com/ciaran-png/ha-eufy-smarttrack-ble` with type **Integration**, then **Download**.
-3. Restart Home Assistant.
+1. Open **HACS** and search for **eufy SmartTrack BLE**, or click the button above. Open it, then **Download**.
+2. Restart Home Assistant.
+
+Once the integration is in the HACS default list, the search finds it. Until then, add it as a custom repository first: open **HACS → ⋮ → Custom repositories**, add `https://github.com/ciaran-png/ha-eufy-smarttrack-ble` with type **Integration**, then search for it as in step 1.
 
 **Manual**
 

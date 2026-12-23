@@ -5,6 +5,7 @@
 - Find it: once the ring command has been sent, the tag gets its automatic stop after the ring duration even when its answer is lost or the caller stops waiting (Ring Duration 0 still means no automatic stop). Before, a tag that started ringing without its answer getting through was left to play its own cycle. Find it still reports that the tag did not answer, and the card still does not show it as ringing.
 - Find it no longer reports "did not answer" when the tag answered the ring and only the battery read that follows ran out of time.
 - Both were checked with the scripted tag of the test suite, not on a real tag.
+- README: Find it usually starts the chime within a few seconds, and with a weak signal it can take about half a minute.
 
 ## 0.2.5, 2026-12-17
 

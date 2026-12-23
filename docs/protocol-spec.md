@@ -35,7 +35,7 @@ When the user **double-taps** the front physical button (seen on a paired tag an
    c4                                                 # Measured Power @ 1m: -60 dBm (int8)
    ```
    The UUID is not the same on every tag. The one above was read on a tag set up in the vendor app; a never-paired tag sent another UUID with the same major, minor and power (Thu 12/17/2026). Match on the button address and the rest of the payload, not on the UUID. Whether the UUID is per tag or changes with pairing is unknown.
-3. **Why eufy designed it this way:** On iOS, backgrounded apps cannot maintain persistent GATT connections to coin-cell tags without draining the battery, so `Anker eufy` registers a CoreLocation `CLBeaconRegion` for `5f848136-ed6f-12e1-91d8-0b73d5de6570`. For Home Assistant (Linux `BlueZ` and ESPHome BLE proxies, which do **not** strip `0x004C` iBeacons like macOS CoreBluetooth does), any passive BLE scanner detects the double-tap **instantly over the air with zero persistent GATT connection and zero extra battery drain**.
+3. **For Home Assistant:** Linux `BlueZ` and ESPHome BLE proxies pass `0x004C` iBeacons through, so a passive scanner can detect the double-tap without a GATT connection.
 
 ---
 

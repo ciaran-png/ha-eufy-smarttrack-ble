@@ -19,9 +19,9 @@
 
 ## Why This Exists
 
-The SmartTrack Link has been on sale for about three years. It is a good little tracker: a replaceable CR2032, a loud buzzer, a button on the front. But in all that time the way to use it has been the vendor app and a cloud account, and as far as we could find, nothing let Home Assistant talk to the tag directly over Bluetooth.
+The SmartTrack Link has been on sale for about three years. It is a good little tracker: a replaceable CR2032, a loud buzzer, a button on the front. This integration lets Home Assistant talk to the tag directly over Bluetooth.
 
-This integration closes that gap. It speaks the tag's own Bluetooth protocol, worked out from the author's own hardware and written down in [`docs/protocol-spec.md`](docs/protocol-spec.md):
+It speaks the tag's own Bluetooth protocol, worked out from the author's own hardware and written down in [`docs/protocol-spec.md`](docs/protocol-spec.md):
 
 - **No cloud and no subscription.** Nothing leaves your network, and it keeps working with the internet unplugged.
 - **No account, key or serial number.** Ringing the tag and reading its battery need none of them.
@@ -83,7 +83,7 @@ The tag reports its battery as one of four states, not as a percentage. The **Ba
 
 ## How Passive Double-Tap "Find Phone" Works Under the Hood
 
-The vendor app uses a double-tap of the tag's button to make your phone ring. The tag does not send that over a connection. It shouts it into the air, and anyone listening can hear it:
+A double-tap of the tag's button is sent as a Bluetooth advertisement, so any scanner in range receives it:
 
 1. For **15 seconds** after a double-tap the tag transmits a fast burst of advertisements, one roughly every 150 ms, about 96 packets in all.
 2. The burst does not come from the tag's normal address. It comes from a second address derived from it, **`ADDR_BASE + 0x010101`**: each of the three low bytes is incremented by one, wrapping at `0xFF` with no carry.
@@ -93,7 +93,7 @@ The vendor app uses a double-tap of the tag's button to make your phone ring. Th
    button address   AA:BB:CC:DE:EF:00
    ```
 
-3. Each packet is an Apple iBeacon (company ID `0x004C`) with UUID `5f848136-ed6f-12e1-91d8-0b73d5de6570`, major `0x0102`, minor `0x0304`. Phones use it to wake the vendor app in the background.
+3. Each packet is an Apple iBeacon (company ID `0x004C`) with UUID `5f848136-ed6f-12e1-91d8-0b73d5de6570`, major `0x0102`, minor `0x0304`.
 
 Home Assistant's scanners and ESPHome proxies see that burst like any other advertisement, so this integration listens for it. There is no connection and no extra drain on the tag, because the tag sends the burst whether or not anyone is listening.
 
@@ -133,7 +133,7 @@ Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/cu
 
 ### 3. Try it
 
-Press **Find it** on the card, or **Ring Tag** on the device page. The tag should start chiming within a couple of seconds and stop after five. Then double-press the tag's button and watch **Button** fire.
+Press **Find it** on the card, or **Ring Tag** on the device page. The tag usually starts chiming within a few seconds; with a weak signal it can take about half a minute. It stops after five seconds. Then double-press the tag's button and watch **Button** fire.
 
 ## Dashboard card
 

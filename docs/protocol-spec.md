@@ -11,7 +11,7 @@
 ## 2. BLE Advertising Behavior & Addressing
 
 ### 2.1 Primary BLE Address (`ADDR_BASE`)
-The tag advertises as a connectable BLE peripheral using a Random Static MAC. The first three bytes differ from tag to tag (`D0:0B:0D` on the first tag, another value on the second), so do not match on them. Below it is written `D0:0B:0D:XX:YY:ZZ`:
+The tag advertises as a connectable BLE peripheral using a Random Static MAC. The first three bytes differ from tag to tag, so do not match on them. Below it is written `AA:BB:CC:XX:YY:ZZ`:
 - **Unpaired / Fast Pairing Window (3 minutes after 2-second button press):**
   - `ADV_IND` carries Apple Find My Service Data (`0xFD44`, `0000fd44-0000-1000-8000-00805f9b34fb`), 21 bytes (`38 15 cc 15 13 3b ed b7 01 00 ...`).
   - `SCAN_RSP` carries Complete Local Name (`0x09`): `T87B0_<XXXX>` (last 4 hex digits of the internal Anker MAC `90:BF:D9:..:..:..`) and TX Power Level (`0x0A`): `0x04` (`+4 dBm`).
@@ -25,7 +25,7 @@ The tag advertises as a connectable BLE peripheral using a Random Static MAC. Th
 ### 2.2 Passive Physical Button Double-Tap ("Find Phone" Burst — Zero GATT Connection Needed!)
 When the user **double-taps** the front physical button (seen on a paired tag and on a never-paired one):
 1. The `nRF52833` spins up a **15.0-second high-rate (`~150 ms`, ~96 packets) secondary BLE advertising set** on a derived Random Static MAC where each of the lower 3 address bytes is incremented by `+1`:
-   - `ADDR_BUTTON = D0:0B:0D:((XX + 1) & 0xFF):((YY + 1) & 0xFF):((ZZ + 1) & 0xFF)`
+   - `ADDR_BUTTON = AA:BB:CC:((XX + 1) & 0xFF):((YY + 1) & 0xFF):((ZZ + 1) & 0xFF)`
 2. The advertisement payload is an **Apple iBeacon (`Company ID 0x004C`, Type `0x02`, Length `0x15`)**:
    ```text
    02 01 06 1a ff 4c 00 02 15

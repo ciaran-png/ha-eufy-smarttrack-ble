@@ -31,7 +31,7 @@ def test_repository_passes_the_generic_audit() -> None:
     ("line", "label"),
     [
         # Built at run time so this file itself stays clean.
-        (":".join(["D0", "0B", "0D", "12", "34", "56"]), "Hardware MAC address"),
+        (":".join(["5A", "5B", "5C", "5D", "5E", "5F"]), "Hardware MAC address"),
         ("-".join(["90", "BF", "D9", "12", "34", "56"]), "Hardware MAC address"),
         ("key = " + "0f" * 16, "Potential 16-byte hex key"),
         ("/" + "Users" + "/someone/captures", "Local user home path"),
@@ -55,7 +55,7 @@ def test_audit_allows_synthetic_addresses_and_protocol_constants(tmp_path: Path)
     clean.write_text(
         "AA:BB:CC:DD:EE:FF aa:bb:cc:00:00:01 00:00:00:00:00:01\n"
         "5b41ec057ed63196b7cfaebe3c22eca2 7b1f4d8bb6446e22a23f8ed0fd9279d6\n"
-        "5f848136-ed6f-12e1-91d8-0b73d5de6570 D0:0B:0D:XX:YY:ZZ\n"
+        "5f848136-ed6f-12e1-91d8-0b73d5de6570 AA:BB:CC:XX:YY:ZZ\n"
     )
     assert audit.check_text_file(clean) == []
 

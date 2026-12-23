@@ -270,7 +270,7 @@ What you can do:
 
 ## Good to Know
 
-- **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames use a model-wide static cipher key (proven by pre- and post-`0x0022` `0x0029` ciphertext invariance and standalone `0x0001 + 0x00E4` execution without session negotiation); this also means any Bluetooth central within radio range can trigger the chime on a `T87B0` running `2.6.4`. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
+- **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames are the same static frames on every connection and on the tags tested, and are accepted without session negotiation (details in [the protocol notes](docs/protocol-spec.md)). On this firmware, ringing therefore works from any Bluetooth central within radio range. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
 - **A brand new tag works without the vendor app.** Pull the battery tab and it shows up by itself. Battery, room, Find it and the double press were checked on a tag that was never paired.
 - **Ring stops a little after the configured duration.** The stop is a second connection, which adds a second or two.
 - **`home` means "within Bluetooth range of one of your scanners".** A tag heard through a wall by a single proxy can flicker; add a proxy or use the 15-minute window as your debounce.

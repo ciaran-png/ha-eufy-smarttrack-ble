@@ -95,7 +95,7 @@ Hardware testing confirmed that **no account, no serial number, no cloud token, 
 In USB HCI packet captures of initial pairing vs. subsequent reconnections:
 - Frame `0x0029` (`GET_DEVICE_INFO`), sent **before** the phone knows the tag's serial number or internal MAC and **before** `0x0022` (`GET_AES_KEY`), carries the exact same 16-byte ciphertext (`76 97 d5 aa bd ee 31 4e 72 a2 07 41 af 97 4e ee`) and receives the exact same 64-byte encrypted response both before `0x0022` (Connection #1) and after `0x0022` (Connection #2).
 - `0x00EB` (enable Find Phone) and `0x00E4` (Ring Start) carry the exact same 16-byte ciphertext block (`5b 41 ec 05 7e d6 31 96 b7 cf ae be 3c 22 ec a2`), and the tag accepts `0x0001` + `0x00E4` standalone without `0x0022` ever being sent.
-- This proves `0x0022` does not install a per-connection or per-device cipher key on `T87B0` FW `2.6.4`; commands use a model-wide static cipher key. (Security note: consequently, any BLE central in local radio range can trigger the piezo chime on `T87B0` FW `2.6.4` without authentication.)
+- These observations are consistent with `0x0022` not installing a per-connection or per-device cipher key on `T87B0` FW `2.6.4`: the same static frames are accepted on every connection and on the tags tested, as a model-wide static cipher key would allow. Limitation: on this firmware the ring start and stop frames work from any Bluetooth central in radio range, without pairing.
 
 ### Additional Captured `FF09` Opcodes (for completeness)
 | Request `cmd` | Reply `cmd` | Request Size | Reply Size | Role |

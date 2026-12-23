@@ -1,4 +1,5 @@
-# Test harness. This pulls in the matching Home Assistant core release.
+# Test harness, pinned: this release pulls in Home Assistant 2026.10.4.
 # The Bluetooth stack pins for that release are installed afterwards with
 #   pip install $(python scripts/ha_bluetooth_requirements.py)
-pytest-homeassistant-custom-component
+# Raise the pin by hand to test against a newer Home Assistant.
+pytest-homeassistant-custom-component==0.13.375

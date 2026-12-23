@@ -299,7 +299,7 @@ pytest -v
 python3 scripts/audit_no_secrets.py
 ```
 
-The tests run a real Home Assistant core with its real Bluetooth manager against a scripted fake tag. Every address, name and payload in the suite is synthetic. `scripts/audit_no_secrets.py` fails the build if a real MAC address, key, private IP address, home path or image metadata gets into the repository, and `scripts/generate_brand_assets.py` redraws the icon and logo.
+The tests run a real Home Assistant core with its real Bluetooth manager against a scripted fake tag. Every address, name and payload in the suite is synthetic. `scripts/audit_no_secrets.py` fails the build if a real MAC address, device UUID, key, private IP address, home path, capture file or image metadata gets into the repository, and `scripts/generate_brand_assets.py` redraws the icon and logo. Before publishing a change, also run the audit with `--private-values` and a file, kept outside the repository, that lists your own addresses, serial numbers and names.
 
 ## License & Legal Notice
 

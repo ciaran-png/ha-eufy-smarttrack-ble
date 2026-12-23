@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import contextlib
+from dataclasses import dataclass
 import datetime as dt
 from datetime import timedelta
 import logging
@@ -82,6 +83,16 @@ _LOGGER = logging.getLogger(__name__)
 _TRAILING_MAC_RE = re.compile(r"\s*\((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\)\s*$")
 
 type ButtonListener = Callable[[str], None]
+
+
+@dataclass(slots=True)
+class _RingProgress:
+    """How far one ring command got on the link."""
+
+    # The 0x00E4 frame was handed to the link, so the tag may have it.
+    sent: bool = False
+    # The tag acknowledged it.
+    answered: bool = False
 
 
 def scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | None:
@@ -546,12 +557,19 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
     # GATT sessions
     # ------------------------------------------------------------------
 
-    async def _async_gatt_session(self, ring_payload: bytes | None) -> None:
+    async def _async_gatt_session(
+        self, ring_payload: bytes | None, progress: _RingProgress | None = None
+    ) -> None:
         """Connect, read telemetry, optionally send one ring command, disconnect.
 
         ``ring_payload`` is the 16-byte 0x00E4 payload, or None for a
-        telemetry-only session.
+        telemetry-only session. ``progress`` records how far the ring command
+        got, for a caller that has to know after a failure. A command the tag
+        acknowledged counts as done: what fails after the acknowledgement is
+        logged and not raised.
         """
+        if progress is None:
+            progress = _RingProgress()
         if self._stopping:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="unloading"
@@ -579,7 +597,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                     if ring_payload is not None:
                         # Send CONNECT + RING immediately so slow proxies never
                         # hit the ~5 s unauthenticated idle watchdog.
-                        await self._async_send_ring_command(client, ring_payload)
+                        await self._async_send_ring_command(client, ring_payload, progress)
                         if ring_payload == RING_START_PAYLOAD:
                             await self._async_read_telemetry(client, include_identity=False)
                     else:
@@ -595,12 +613,20 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                             )
             except (BleakError, TimeoutError, OSError, EOFError, SmartTrackProtocolError) as err:
                 detail = str(err) or type(err).__name__
-                _LOGGER.debug("GATT session with %s failed: %s", self.state.name, detail)
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="command_failed",
-                    translation_placeholders={"name": self.state.name},
-                ) from err
+                if not progress.answered:
+                    _LOGGER.debug("GATT session with %s failed: %s", self.state.name, detail)
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="command_failed",
+                        translation_placeholders={"name": self.state.name},
+                    ) from err
+                # The tag took the command. Only what came after its answer was
+                # lost: closing the pipe, or the telemetry read.
+                _LOGGER.debug(
+                    "GATT session with %s ended early after the command was answered: %s",
+                    self.state.name,
+                    detail,
+                )
             finally:
                 if client is not None:
                     with contextlib.suppress(asyncio.CancelledError):
@@ -676,7 +702,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         return decoded_any
 
     async def _async_send_ring_command(
-        self, client: BleakClient, ring_payload: bytes
+        self, client: BleakClient, ring_payload: bytes, progress: _RingProgress
     ) -> None:
         """Subscribe, CONNECT, send 0x00E4 and wait for both acknowledgements."""
         assembler = FrameAssembler()
@@ -696,10 +722,14 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 raise SmartTrackProtocolError(
                     f"CONNECT rejected with status 0x{connect_reply.payload[0]:02X}"
                 )
+            # From here on the tag may have the frame, whatever becomes of the
+            # write call or of the reply.
+            progress.sent = True
             await client.write_gatt_char(
                 UUID_COMMAND_PIPE, build_frame(CMD_RING, ring_payload), response=False
             )
             await self._async_await_reply(replies, reply_cmd(CMD_RING))
+            progress.answered = True
         finally:
             try:
                 await client.stop_notify(UUID_COMMAND_PIPE)
@@ -729,11 +759,20 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
 
         ``duration`` overrides the stored Ring Duration for this call only.
         """
-        await self._async_gatt_session(RING_START_PAYLOAD)
-        self._cancel_auto_stop()
         seconds = (
             self.state.ring_duration if duration is None else clamp_ring_duration(duration)
         )
+        progress = _RingProgress()
+        try:
+            await self._async_gatt_session(RING_START_PAYLOAD, progress)
+        except (Exception, asyncio.CancelledError):
+            # No answer, or the caller stopped waiting. If the ring frame went
+            # out the tag may be ringing all the same, so make sure an automatic
+            # stop is pending. One left by an earlier ring is kept as it is.
+            pending = self._auto_stop_task
+            if progress.sent and (pending is None or pending.done()):
+                self._schedule_auto_stop(seconds)
+            raise
         # The tag answered the ring command, so it is ringing now.
         now = dt_util.utcnow()
         self.state.ring_started = now
@@ -741,6 +780,12 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         self.state.ring_stop_failed = False
         if not self._stopping:
             self.async_update_listeners()
+        self._schedule_auto_stop(seconds)
+
+    @callback
+    def _schedule_auto_stop(self, seconds: int) -> None:
+        """Replace a pending automatic stop with one ``seconds`` from now (0 = none)."""
+        self._cancel_auto_stop()
         if seconds > 0 and not self._stopping:
             self._auto_stop_task = self.entry.async_create_background_task(
                 self.hass,

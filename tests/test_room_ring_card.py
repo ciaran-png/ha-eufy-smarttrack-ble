@@ -211,6 +211,30 @@ async def test_unanswered_automatic_stop_says_so(hass: HomeAssistant, tag: FakeT
     assert attrs["stop_failed"] is False and attrs["ringing"] is False
 
 
+async def test_unanswered_stop_after_an_unanswered_ring_says_so_too(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """The ring frame went out, and neither it nor its automatic stop was answered."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(0)
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        patch("custom_components.eufy_smarttrack_ble.coordinator.asyncio.sleep", AsyncMock()),
+    ):
+        with pytest.raises(HomeAssistantError, match="did not answer"):
+            await press(hass, "ring")
+        await coordinator._async_auto_stop(1)
+    await hass.async_block_till_done()
+    attrs = _ring_attrs(hass)
+    assert attrs["stop_failed"] is True and attrs["ringing"] is False
+
+    tag.answer_ring = True  # Stop from the card works again
+    await press(hass, "stop_ring")
+    assert _ring_attrs(hass)["stop_failed"] is False
+
+
 async def test_unanswered_stop_says_the_tag_may_still_ring(hass: HomeAssistant, tag: FakeTag) -> None:
     entry = await setup_tag_in_range(hass, tag)
     coordinator_of(entry).async_set_ring_duration(30)

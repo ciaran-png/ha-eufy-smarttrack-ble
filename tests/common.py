@@ -135,9 +135,15 @@ class FakeTag:
         self.ops: list[tuple[Any, ...]] = []
         self.connect_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.connect_error: Exception | None = None
+        # Raised by the write of a ring frame, after the frame is recorded.
+        self.ring_write_error: Exception | None = None
         self.answer_connect = True
         self.answer_ring = True
         self.split_replies = False
+        # Seconds each characteristic read takes, for a link that has gone slow.
+        self.read_delay = 0.0
+        # Set as soon as a ring frame has been written.
+        self.ring_written = asyncio.Event()
 
     # -- helpers for assertions -------------------------------------------
 
@@ -179,6 +185,8 @@ class FakeClient:
         self._tag.ops.append(("read", str(uuid)))
         if str(uuid) == UUID_COMMAND_PIPE:
             raise AssertionError("the command pipe must never be read")
+        if self._tag.read_delay:
+            await asyncio.sleep(self._tag.read_delay)
         if uuid not in self._tag.characteristics:
             raise BleakError(f"characteristic {uuid} not found")
         return bytearray(self._tag.characteristics[uuid])
@@ -194,8 +202,12 @@ class FakeClient:
     async def write_gatt_char(self, uuid: str, data: bytes, response: bool = False) -> None:
         self._tag.ops.append(("write", str(uuid), bytes(data), response))
         frame = parse_frame(bytes(data))
+        if frame.cmd == CMD_RING:
+            self._tag.ring_written.set()
         if frame.cmd == CMD_CONNECT and self._tag.answer_connect:
             self._indicate(build_frame(reply_cmd(CMD_CONNECT), CONNECT_REPLY_PAYLOAD))
+        elif frame.cmd == CMD_RING and self._tag.ring_write_error is not None:
+            raise self._tag.ring_write_error
         elif frame.cmd == CMD_RING and self._tag.answer_ring:
             self._indicate(build_frame(reply_cmd(CMD_RING), RING_REPLY_PAYLOAD))
 

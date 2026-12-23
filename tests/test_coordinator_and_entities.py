@@ -545,8 +545,11 @@ async def test_replies_split_across_indications_are_reassembled(
 
 
 @pytest.mark.parametrize(
-    ("missing", "message", "writes"),
-    [("answer_connect", "no 0x0801 reply", 1), ("answer_ring", "no 0x08E4 reply", 2)],
+    ("missing", "message", "writes", "stop_scheduled"),
+    [
+        ("answer_connect", "no 0x0801 reply", 1, False),
+        ("answer_ring", "no 0x08E4 reply", 2, True),
+    ],
 )
 async def test_missing_acknowledgement_fails_and_still_disconnects(
     hass: HomeAssistant,
@@ -554,6 +557,7 @@ async def test_missing_acknowledgement_fails_and_still_disconnects(
     missing: str,
     message: str,
     writes: int,
+    stop_scheduled: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """No answer is an error in plain words; the protocol detail goes to the log."""
@@ -572,7 +576,9 @@ async def test_missing_acknowledgement_fails_and_still_disconnects(
 
     assert len(tag.writes) == writes
     assert [op[0] for op in tag.ops][-2:] == ["stop_notify", "disconnect"]
-    assert coordinator_of(entry)._auto_stop_task is None  # nothing to stop
+    # Without the ring frame there is nothing to stop. Once it was sent the
+    # tag may be ringing, answer or not, so the automatic stop is pending.
+    assert (coordinator_of(entry)._auto_stop_task is not None) is stop_scheduled
 
 
 async def test_connection_failure_is_reported(hass: HomeAssistant, tag: FakeTag) -> None:
@@ -632,6 +638,135 @@ async def test_ring_duration_number_is_bounded_and_drives_auto_stop(
     assert tag.ring_payloads == [RING_START_PAYLOAD, RING_STOP_PAYLOAD]
     assert tag.connections == tag.disconnects == 2
     assert coordinator_of(entry)._auto_stop_task is None
+
+
+async def test_ring_whose_answer_is_lost_is_still_stopped_automatically(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """The ring frame went out, so the tag may be ringing without having said so."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(1)
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        pytest.raises(HomeAssistantError, match="Keys did not answer"),
+    ):
+        await press(hass, "ring")
+
+    assert tag.ring_payloads == [RING_START_PAYLOAD]
+    ring = hass.states.get("button.keys_ring_tag").attributes
+    assert ring["ringing"] is False  # still never shown as ringing without an answer
+    assert coordinator._auto_stop_task is not None
+
+    tag.answer_ring = True
+    await hass.async_block_till_done(wait_background_tasks=True)  # ~1 s of real time
+    assert tag.ring_payloads == [RING_START_PAYLOAD, RING_STOP_PAYLOAD]
+    assert tag.connections == tag.disconnects == 2
+    assert coordinator._auto_stop_task is None
+    assert hass.states.get("button.keys_ring_tag").attributes["stop_failed"] is False
+
+
+async def test_ring_write_reported_as_failed_is_still_stopped_automatically(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """A write the link reports as failed may have reached the tag all the same."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(30)
+    tag.ring_write_error = BleakError("link lost")
+    with pytest.raises(HomeAssistantError, match="Keys did not answer"):
+        await press(hass, "ring")
+
+    assert tag.ring_payloads == [RING_START_PAYLOAD]
+    assert hass.states.get("button.keys_ring_tag").attributes["ringing"] is False
+    pending = coordinator._auto_stop_task
+    assert pending is not None and not pending.done()
+
+
+async def test_unanswered_ring_with_duration_zero_schedules_no_stop(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """Ring Duration 0 means no automatic stop, answered or not."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(0)
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        pytest.raises(HomeAssistantError, match="Keys did not answer"),
+    ):
+        await press(hass, "ring")
+    assert tag.ring_payloads == [RING_START_PAYLOAD]
+    assert coordinator._auto_stop_task is None
+
+
+async def test_unanswered_ring_keeps_the_stop_of_the_ring_before_it(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """A stop that is already pending stays as it is, and so does the ring record."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(30)
+    await press(hass, "ring")
+    pending = coordinator._auto_stop_task
+    record = dict(hass.states.get("button.keys_ring_tag").attributes)
+    assert pending is not None and record["ringing"] is True
+
+    tag.answer_ring = False
+    with (
+        patch("custom_components.eufy_smarttrack_ble.coordinator.REPLY_TIMEOUT_SECONDS", 0.05),
+        pytest.raises(HomeAssistantError, match="Keys did not answer"),
+    ):
+        await press(hass, "ring")
+    await asyncio.sleep(0)
+    assert coordinator._auto_stop_task is pending and not pending.done()
+    assert dict(hass.states.get("button.keys_ring_tag").attributes) == record
+
+
+async def test_answered_ring_survives_a_telemetry_read_that_times_out(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """The tag said it is ringing; a read that outlasts the session is not an error."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(30)
+    tag.read_delay = 5.0
+    with patch(
+        "custom_components.eufy_smarttrack_ble.coordinator.GATT_SESSION_TIMEOUT_SECONDS", 0.5
+    ):
+        await press(hass, "ring")
+
+    assert tag.ring_payloads == [RING_START_PAYLOAD]
+    assert tag.reads == FAST_READS[:1]  # the first read never came back
+    assert tag.ops[-1] == ("disconnect",)
+    ring = hass.states.get("button.keys_ring_tag").attributes
+    assert ring["ringing"] is True and ring["stop_failed"] is False
+    assert ring["ring_ends"] is not None
+    pending = coordinator._auto_stop_task
+    assert pending is not None and not pending.done()
+
+
+async def test_ring_given_up_on_after_the_frame_went_out_is_still_stopped(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """A caller that stops waiting, such as a restarted automation, leaves a stop behind."""
+    entry = await setup_tag_in_range(hass, tag)
+    coordinator = coordinator_of(entry)
+    coordinator.async_set_ring_duration(30)
+    tag.answer_ring = False
+
+    call = hass.async_create_task(coordinator.async_ring())
+    async with asyncio.timeout(5):
+        await tag.ring_written.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+
+    assert tag.ring_payloads == [RING_START_PAYLOAD]
+    assert tag.ops[-1] == ("disconnect",)
+    pending = coordinator._auto_stop_task
+    assert pending is not None and not pending.done()
 
 
 async def test_duration_zero_never_schedules_a_stop(hass: HomeAssistant, tag: FakeTag) -> None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Find it: once the ring command has been sent, the tag gets its automatic stop after the ring duration even when its answer is lost or the caller stops waiting (Ring Duration 0 still means no automatic stop). Before, a tag that started ringing without its answer getting through was left to play its own cycle. Find it still reports that the tag did not answer, and the card still does not show it as ringing.
+- Find it no longer reports "did not answer" when the tag answered the ring and only the battery read that follows ran out of time.
+- Both were checked with the scripted tag of the test suite, not on a real tag.
+
 ## 0.2.5, 2026-12-17
 
 - Ignoring a tag on the Discovered card no longer adds the card to the dashboard resources. Home Assistant loads the integration for an ignored tag, so the card now waits until a tag is actually added.

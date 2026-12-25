@@ -308,10 +308,12 @@ async def test_joined_automatic_stop_that_fails_is_reported(
     tag.connect_error = BleakError("gone")
     tag.connect_started.clear()
     await started(tag.connect_started)
+    automatic = coordinator._auto_stop_task
     with pytest.raises(HomeAssistantError, match="did not answer"):
         await coordinator.async_stop_ring()
     assert ring_attrs(hass)["stop_failed"] is True
     assert len(tag.connect_calls) == 3  # the ring and the automatic stop's two tries
+    assert automatic.done() and not automatic.cancelled()  # it ran to its end
 
 
 # --- The link is always released -----------------------------------------------------

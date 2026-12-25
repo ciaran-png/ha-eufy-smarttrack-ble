@@ -59,7 +59,7 @@ Entity IDs below assume a tag named **Keys**.
 | `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`). Attributes `ringing`, `ring_started`, `ring_ends`, `stop_failed` and `stops_on_command` are Home Assistant's record of the last ring (the tag does not report it) |
 | `button.keys_stop_ring` | Button | Sends the stop command (`mdi:bell-off`). An error with **Stops on Command** off |
 | `button.keys_refresh_telemetry` | Button · diagnostic | Reads battery, firmware and TX power now (`mdi:refresh`) |
-| `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle, about a minute |
+| `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle, about a minute on the tag that was timed |
 | `switch.keys_stops_on_command` | Switch · config | Default on. Off for a tag that keeps ringing after the stop command: it is then never sent, and Ring Duration is ignored |
 | `event.keys_button` | Event · `button` | Event type `double_press`; attribute `press_count` |
 | `sensor.keys_battery` | Sensor · `battery` | `100`, `60`, `25` or `5` % (see the note below) |
@@ -142,7 +142,7 @@ The integration brings its own card, **eufy tag**. Nothing to download. When you
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard, choose **Edit**, then **Add card**. Pick any of the tag's sensors, then scroll the suggestions down to **eufy tag** under **Community**. Or choose **By card** and search for **eufy tag**. The only setting you need is the tag.
 
-The card shows the room the tag was last heard in ("Bedroom, heard 2 min ago"), the battery word the tag reports (Full, Medium, Low or Critical, read about twice a day), the last double press, and **Find it**. While the tag rings, **Find it** turns into **Stop** with the seconds left. "Ringing" is Home Assistant's own record: it starts when the tag answers the ring command and ends when it answers the stop. The tag never reports whether it is ringing. With Ring Duration 0 the tag stops by itself, so the card shows it as ringing for about a minute, the length of the tag's own cycle. With **Stops on Command** off it does the same and offers no **Stop**. If the tag does not answer, the card says so and never shows it as ringing. An out-of-range tag turns grey: "Last heard in Bedroom, 2:14 PM". In YAML:
+The card shows the room the tag was last heard in ("Bedroom, heard 2 min ago"), the battery word the tag reports (Full, Medium, Low or Critical, read about twice a day), the last double press, and **Find it**. While the tag rings, **Find it** turns into **Stop** with the seconds left. "Ringing" is Home Assistant's own record: it starts when the tag answers the ring command and ends when it answers the stop. The tag never reports whether it is ringing. With Ring Duration 0 the tag stops by itself, so the card shows it as ringing for about a minute, as long as a ring left alone lasted on the tag that was timed. With **Stops on Command** off it does the same and offers no **Stop**. If the tag does not answer, the card says so and never shows it as ringing. An out-of-range tag turns grey: "Last heard in Bedroom, 2:14 PM". In YAML:
 
 ```yaml
 type: custom:eufy-tag-card
@@ -258,7 +258,7 @@ automation:
 The tag runs on one CR2032, and this integration is built to leave it alone:
 
 - **Listening costs the tag nothing.** Presence, signal strength, the nearest scanner and button events all come from advertisements the tag sends anyway.
-- **Connections are short and rare.** Each one connects, does its job and disconnects, so the tag drops straight back to low-power advertising. The longest is a ring: it stays connected until its stop is sent, 30 seconds at most after the last ring command.
+- **Connections are short and rare.** Each one connects, does its job and disconnects, so the tag drops straight back to low-power advertising. The longest is a ring: it stays connected until its stop is sent, about 30 seconds, a few more if the tag does not answer. Ringing again during a ring starts that time over.
 - **Battery is read lazily.** Once when the tag is first heard, then at most every 12 hours. A failed attempt backs off instead of retrying on every advertisement.
 - **Ringing refreshes the battery for free.** Every ring start reads battery, firmware and TX power right after starting the chime on the connection it already has, which pushes the next scheduled read back.
 - **State is restored from disk.** Restarting Home Assistant does not wake the tag.
@@ -283,10 +283,12 @@ What you can do:
 
 ### The tag keeps ringing
 
-Some tags answer the stop command and chime on. Home Assistant only knows that the tag accepted the stop, not whether it went quiet.
+A tag can answer the stop command and chime on. Home Assistant only knows that the tag accepted the stop, not whether it went quiet.
 
 1. While the tag rings, press **Stop** once.
-2. If it chimes on, turn off **Stops on Command** on the tag's device page, under Configuration. From then on no stop is sent to this tag. Each ring lasts about a minute, the tag's own cycle, and the card shows it that way.
+2. If it chimes on, turn off **Stops on Command** on the tag's device page, under Configuration. From then on no stop is sent to this tag. A ring lasts until the tag ends it, and the card shows it as ringing for about a minute.
+
+How long a ring left alone lasts on such a tag has not been timed. What was observed: a chime started by the stop command lasted about a minute, and so did a ring left alone on the other tag.
 
 On releases up to 0.2.5, which do not have that switch, set **Ring Duration** to 0 and do not press Stop. That has the same effect.
 

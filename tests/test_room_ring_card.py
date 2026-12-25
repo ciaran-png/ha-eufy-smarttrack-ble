@@ -448,7 +448,7 @@ def test_card_has_no_stop_for_a_tag_that_does_not_stop() -> None:
     attrs = {"ringing": True, "ring_started": old, "ring_ends": None, "stop_failed": False}
     html = render_card({**attrs, "stops_on_command": False})
     assert "data-stop" not in html and "data-ring" in html
-    assert "Ringing for about a minute. This tag cannot be stopped from here." in html
+    assert "should end by itself after about a minute. This tag cannot be stopped from here." in html
 
     html = render_card({**attrs, "stops_on_command": True})  # Ring Duration 0
     assert "data-stop" in html and "Ringing for about a minute, unless you press Stop." in html

@@ -3,10 +3,11 @@
 ## Unreleased
 
 - The ring keeps its connection open and the stop is sent on it, so a ring ends close to its Ring Duration. Before, the stop needed a second connection: a 5 second ring was measured at about 21 seconds. **Stop** uses the open connection too, at once. If the connection was lost or the stop gets no answer, Home Assistant connects again as before. Pressing **Find it** during a ring starts the time over.
-- New setting **Stops on Command** on each tag, on by default. Some tags acknowledge the stop command but chime on, or even start chiming because of it (issue #1). Turn the setting off for such a tag: no stop is ever sent to it, Stop Ring says that it cannot be stopped, and the card shows a ring of about a minute with no Stop.
-- A ring with no automatic stop is no longer shown as ringing until the next stop. The record ends after about a minute, the length of the tag's own cycle.
+- New setting **Stops on Command** on each tag, on by default. One of two tags tested acknowledged the stop command and started to chime because of it, and issue #1 describes a tag that does not stop either. Turn the setting off for such a tag: no stop is ever sent to it, Stop Ring says that it cannot be stopped, and the card shows it as ringing for about a minute with no Stop. How long a ring left alone lasts on such a tag has not been timed: a chime started by the stop command lasted about a minute, and so did a ring left alone on the other tag.
+- Going back to 0.2.5 and up again turns Stops on Command back on, because 0.2.5 does not keep the setting. Turn it off again for a tag that needs it.
+- A ring with no automatic stop is no longer shown as ringing until the next stop. The record ends after about a minute.
 - The card and the texts say that the tag accepted the stop, not that it is silent. The tag does not report that.
-- Find it returns as soon as the tag has answered. The battery is read right after that, on the same connection.
+- When a stop is to follow, Find it returns as soon as the tag has answered, and the battery is read after that on the same connection. With Ring Duration 0 or Stops on Command off it still returns after the battery read.
 - A tag that is unloaded while Find it is still connecting is no longer rung afterwards.
 - The debug log also covers what went well: which receiver, how long connecting took, ring or stop sent and acknowledged, connection kept, reused and closed.
 - README and protocol notes: the stop command does not work on every tag. What was observed on two tags is written down.

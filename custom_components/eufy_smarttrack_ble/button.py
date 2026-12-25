@@ -80,8 +80,7 @@ class SmartTrackButton(SmartTrackEntity, ButtonEntity):
 
         The tag does not report whether it is ringing. ``ringing`` is True
         from the tag's answer to the ring command until its answer to a stop,
-        or for about a minute, the tag's own cycle, when no automatic stop
-        follows. ``ring_ends`` is when the automatic stop is due, None when
+        or for about a minute when no automatic stop follows. ``ring_ends`` is when the automatic stop is due, None when
         the ring has none. ``stop_failed`` is True when the stop got no
         answer, so the tag may still be ringing. ``stops_on_command`` repeats
         the switch of that name.

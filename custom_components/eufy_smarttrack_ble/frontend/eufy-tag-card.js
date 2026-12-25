@@ -329,7 +329,7 @@ class EufyTagCard extends HTMLElement {
 
     // Home Assistant's record of the last ring it sent. The tag itself never
     // says whether it is ringing. A ring with no automatic stop has no known
-    // end; the record then lasts about a minute, like the tag's own cycle.
+    // end; the record then lasts about a minute.
     const ra = (ringState && ringState.attributes) || {};
     const ends = ra.ring_ends ? new Date(ra.ring_ends) : null;
     let ring = null;
@@ -373,7 +373,7 @@ class EufyTagCard extends HTMLElement {
         const off = !!this._busy || mode === "away";
         const label = this._busy === "ring" ? "Connecting" : "Find it";
         action = `<button class="find" data-ring="${esc(ents.ring)}" ${off ? "disabled" : ""} aria-label="${mode === "away" ? "Find it is off while the tag is out of range" : "Find it: make the tag ring"}"><ha-icon icon="${this._busy === "ring" ? "mdi:loading" : "mdi:bell-ring-outline"}"></ha-icon><span class="label">${label}</span></button>`;
-        if (ring) ringNote = "Ringing for about a minute. This tag cannot be stopped from here.";
+        if (ring) ringNote = "Ringing. It should end by itself after about a minute. This tag cannot be stopped from here.";
       }
       if (this._busy === "ring") ringNote = "Connecting to the tag. This can take a few seconds.";
 

@@ -148,7 +148,7 @@
   },
   "exceptions": {
     "cannot_stop": {
-      "message": "{name} cannot be stopped from Home Assistant. It rings for about a minute and then ends by itself. If this tag does stop when asked, turn on its Stops on Command setting."
+      "message": "{name} cannot be stopped from Home Assistant. The ring should end by itself after about a minute. If this tag does stop when asked, turn on its Stops on Command setting."
     },
     "command_failed": {
       "message": "{name} did not answer. Move it closer to a Bluetooth adapter or proxy that can connect, then try again."

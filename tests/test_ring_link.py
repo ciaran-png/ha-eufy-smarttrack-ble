@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.eufy_smarttrack_ble import coordinator as coordinator_module
 from custom_components.eufy_smarttrack_ble.const import DOMAIN
 from custom_components.eufy_smarttrack_ble.coordinator import SmartTrackCoordinator
 from custom_components.eufy_smarttrack_ble.protocol import (
@@ -117,7 +118,7 @@ async def test_battery_is_still_read_during_the_ring(hass: HomeAssistant, tag: F
     await coordinator.async_ring(30)
     await asyncio.sleep(0.05)
     assert state_of(hass, "sensor", "battery_level") == "low"
-    assert tag.connections == 1
+    assert tag.connections == 1 and tag.disconnects == 0  # read while the link is held
 
 
 async def test_slow_battery_read_does_not_delay_the_stop(
@@ -254,6 +255,7 @@ async def test_unacknowledged_stop_on_the_open_link_is_sent_again_on_a_new_one(
 async def test_automatic_stop_keeps_its_retry(hass: HomeAssistant, tag: FakeTag) -> None:
     """Open link lost, one failed connection, then the second try gets through."""
     coordinator = await ringing(hass, tag, 1)
+    assert tag.disconnects == 0  # there is an open link to lose
     tag.clients[-1].is_connected = False
     tag.connect_error = BleakError("busy")
     tag.connect_started.clear()
@@ -309,6 +311,7 @@ async def test_joined_automatic_stop_that_fails_is_reported(
     with pytest.raises(HomeAssistantError, match="did not answer"):
         await coordinator.async_stop_ring()
     assert ring_attrs(hass)["stop_failed"] is True
+    assert len(tag.connect_calls) == 3  # the ring and the automatic stop's two tries
 
 
 # --- The link is always released -----------------------------------------------------
@@ -592,3 +595,16 @@ async def test_success_path_is_logged_without_addresses(
         "Keys acknowledged the stop command",
         "Disconnected from Keys",
     ]
+
+
+def test_receiver_name_is_never_an_address() -> None:
+    """Home Assistant names a receiver after its address when it has no other name."""
+
+    def named(name: str | None) -> str:
+        scanner = types.SimpleNamespace(name=name)
+        return coordinator_module._receiver_name(types.SimpleNamespace(_connected_scanner=scanner))
+
+    assert named("Hallway Proxy") == "Hallway Proxy"
+    assert named(f"hci0 ({TAG_ADDRESS})") == "hci0"
+    assert named(TAG_ADDRESS) == named(None) == "an unnamed receiver"
+    assert coordinator_module._receiver_name(object()) == "an unnamed receiver"

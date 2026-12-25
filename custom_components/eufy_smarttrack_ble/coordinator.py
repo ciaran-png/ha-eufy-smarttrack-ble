@@ -82,6 +82,7 @@ from .protocol import (
 
 _LOGGER = logging.getLogger(__name__)
 _TRAILING_MAC_RE = re.compile(r"\s*\((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\)\s*$")
+_BARE_MAC_RE = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 _LINK_ERRORS = (BleakError, TimeoutError, OSError, EOFError, SmartTrackProtocolError)
 
 type ButtonListener = Callable[[str], None]
@@ -126,11 +127,12 @@ def _receiver_name(client: BleakClient) -> str:
     """Return the name of the adapter or proxy a link runs through, for the log.
 
     Home Assistant's Bluetooth wrapper picks the receiver while it connects and
-    keeps it in a private attribute. The name is given without its address.
+    keeps it in a private attribute. The name is given without its address; a
+    receiver that has no other name is not named.
     """
     scanner = getattr(client, "_connected_scanner", None)
-    name = getattr(scanner, "name", None)
-    return _TRAILING_MAC_RE.sub("", str(name or "")).strip() or "an unnamed receiver"
+    name = _TRAILING_MAC_RE.sub("", str(getattr(scanner, "name", None) or "")).strip()
+    return "an unnamed receiver" if not name or _BARE_MAC_RE.fullmatch(name) else name
 
 
 def _entry_ids(device: dr.DeviceEntry) -> list[str]:

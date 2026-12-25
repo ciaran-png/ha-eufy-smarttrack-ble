@@ -455,7 +455,7 @@ def test_manifest_matches_the_published_contract() -> None:
     manifest = json.loads((COMPONENT / "manifest.json").read_text())
     assert manifest["domain"] == "eufy_smarttrack_ble"
     assert manifest["name"] == "eufy SmartTrack BLE"
-    assert manifest["version"] == "0.2.5"
+    assert manifest["version"] == "0.3.0"
     assert manifest["documentation"] == "https://github.com/ciaran-png/ha-eufy-smarttrack-ble"
     assert manifest["issue_tracker"] == f"{manifest['documentation']}/issues"
     assert manifest["codeowners"] == ["@ciaran-png"]

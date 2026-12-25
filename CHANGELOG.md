@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0, 2026-12-25
 
 - The ring keeps its connection open and the stop is sent on it, so a ring ends close to its Ring Duration. Before, the stop needed a second connection: a 5 second ring was measured at about 21 seconds. **Stop** uses the open connection too, at once. If the connection was lost or the stop gets no answer, Home Assistant connects again as before. Pressing **Find it** during a ring starts the time over.
-- New setting **Stops on Command** on each tag, on by default. One of two tags tested acknowledged the stop command and started to chime because of it, and issue #1 describes a tag that does not stop either. Turn the setting off for such a tag: no stop is ever sent to it, Stop Ring says that it cannot be stopped, and the card shows it as ringing for about a minute with no Stop. How long a ring left alone lasts on such a tag has not been timed: a chime started by the stop command lasted about a minute, and so did a ring left alone on the other tag.
+- New setting **Stops on Command** on each tag, on by default. One of two tags tested acknowledged the stop command and started to chime because of it, and issue #1 describes a tag that does not stop either. Turn the setting off for such a tag: no stop is ever sent to it, Stop Ring says that it cannot be stopped, and the card shows it as ringing for about a minute with no Stop. Left alone, a ring lasted about a minute on both tags.
 - Going back to 0.2.5 and up again turns Stops on Command back on, because 0.2.5 does not keep the setting. Turn it off again for a tag that needs it.
 - A ring with no automatic stop is no longer shown as ringing until the next stop. The record ends after about a minute.
 - The card and the texts say that the tag accepted the stop, not that it is silent. The tag does not report that.
@@ -11,7 +11,7 @@
 - A tag that is unloaded while Find it is still connecting is no longer rung afterwards.
 - The debug log also covers what went well: which receiver, how long connecting took, ring or stop sent and acknowledged, connection kept, reused and closed.
 - README and protocol notes: the stop command does not work on every tag. What was observed on two tags is written down.
-- The connection handling above was checked with the scripted tag of the test suite, not yet on a real tag.
+- Checked on two real tags with a microphone, through a local adapter. On the tag that stops: a 5 second ring lasted 5 seconds, a 30 second ring 30, and Stop during a ring silenced it at once. On the other tag, with the setting off: one ring of about a minute and no stop sent. Not tried through a proxy. Lost connections were checked with the scripted tag of the test suite only.
 - Find it: once the ring command has been sent, the tag gets its automatic stop after the ring duration even when its answer is lost or the caller stops waiting (Ring Duration 0 still means no automatic stop). Before, a tag that started ringing without its answer getting through was left to play its own cycle. Find it still reports that the tag did not answer, and the card still does not show it as ringing.
 - Find it no longer reports "did not answer" when the tag answered the ring and only the battery read that follows ran out of time.
 - The two points on Find it above were checked with the scripted tag of the test suite, not on a real tag.

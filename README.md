@@ -288,7 +288,7 @@ A tag can answer the stop command and chime on. Home Assistant only knows that t
 1. While the tag rings, press **Stop** once.
 2. If it chimes on, turn off **Stops on Command** on the tag's device page, under Configuration. From then on no stop is sent to this tag. A ring lasts until the tag ends it, and the card shows it as ringing for about a minute.
 
-How long a ring left alone lasts on such a tag has not been timed. What was observed: a chime started by the stop command lasted about a minute, and so did a ring left alone on the other tag.
+A ring left alone lasted about a minute on both tags tested.
 
 On releases up to 0.2.5, which do not have that switch, set **Ring Duration** to 0 and do not press Stop. That has the same effect.
 

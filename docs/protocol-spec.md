@@ -96,7 +96,7 @@ Hardware testing confirmed that **no account, no serial number, no cloud token, 
 | | Tag A | Tag B |
 |---|---|---|
 | History | Set up in the vendor app | Added to Home Assistant without the vendor app, per the owner's notes |
-| Ring with no stop | About `60 s`, then ends by itself | Not recorded |
+| Ring with no stop | About `60 s`, then ends by itself | About `60 s`, then ends by itself |
 | Stop frame | Acknowledged, the buzzer goes silent | Acknowledged, the chime starts: after `46 s` of silence one stop frame made it ring for about a minute |
 
 A user reports a third tag, never linked to the app, that also rings on after the stop (issue #1). Two tags and one report are a correlation. They do not show that the set-up in the vendor app is the cause.

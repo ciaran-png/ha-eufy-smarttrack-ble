@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+- The ring keeps its connection open and the stop is sent on it, so a ring ends close to its Ring Duration. Before, the stop needed a second connection: a 5 second ring was measured at about 21 seconds. **Stop** uses the open connection too, at once. If the connection was lost or the stop gets no answer, Home Assistant connects again as before. Pressing **Find it** during a ring starts the time over.
+- New setting **Stops on Command** on each tag, on by default. Some tags acknowledge the stop command but chime on, or even start chiming because of it (issue #1). Turn the setting off for such a tag: no stop is ever sent to it, Stop Ring says that it cannot be stopped, and the card shows a ring of about a minute with no Stop.
+- A ring with no automatic stop is no longer shown as ringing until the next stop. The record ends after about a minute, the length of the tag's own cycle.
+- The card and the texts say that the tag accepted the stop, not that it is silent. The tag does not report that.
+- Find it returns as soon as the tag has answered. The battery is read right after that, on the same connection.
+- A tag that is unloaded while Find it is still connecting is no longer rung afterwards.
+- The debug log also covers what went well: which receiver, how long connecting took, ring or stop sent and acknowledged, connection kept, reused and closed.
+- README and protocol notes: the stop command does not work on every tag. What was observed on two tags is written down.
+- The connection handling above was checked with the scripted tag of the test suite, not yet on a real tag.
 - Find it: once the ring command has been sent, the tag gets its automatic stop after the ring duration even when its answer is lost or the caller stops waiting (Ring Duration 0 still means no automatic stop). Before, a tag that started ringing without its answer getting through was left to play its own cycle. Find it still reports that the tag did not answer, and the card still does not show it as ringing.
 - Find it no longer reports "did not answer" when the tag answered the ring and only the battery read that follows ran out of time.
-- Both were checked with the scripted tag of the test suite, not on a real tag.
+- The two points on Find it above were checked with the scripted tag of the test suite, not on a real tag.
 - README: Find it usually starts the chime within a few seconds, and with a weak signal it can take about half a minute.
 
 ## 0.2.5, 2026-12-17

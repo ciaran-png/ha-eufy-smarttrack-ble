@@ -42,7 +42,7 @@ Other eufy trackers (SmartTrack Card and others) are not supported. If you own o
 
 | | |
 |---|---|
-| **Ring Tag / Stop Ring** | Starts and stops the buzzer. Ring stops by itself after the configured duration. |
+| **Ring Tag / Stop Ring** | Starts the buzzer and sends the tag's stop command, by hand or after the configured duration. Not every tag stops on command: see [The tag keeps ringing](#the-tag-keeps-ringing). |
 | **Button events** | One `double_press` event per double-tap of the tag's button, with no connection made. |
 | **Battery** | The tag's own four-step battery state, plus a low-battery binary sensor. |
 | **Presence** | A `device_tracker` that is `home` while any of your scanners hears the tag. |
@@ -56,10 +56,11 @@ Entity IDs below assume a tag named **Keys**.
 
 | Entity | Type | Details |
 |---|---|---|
-| `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`). Attributes `ringing`, `ring_started`, `ring_ends` and `stop_failed` are Home Assistant's record of the last ring (the tag does not report it) |
-| `button.keys_stop_ring` | Button | Silences the buzzer (`mdi:bell-off`) |
+| `button.keys_ring_tag` | Button | Rings the buzzer (`mdi:bell-ring`). Attributes `ringing`, `ring_started`, `ring_ends`, `stop_failed` and `stops_on_command` are Home Assistant's record of the last ring (the tag does not report it) |
+| `button.keys_stop_ring` | Button | Sends the stop command (`mdi:bell-off`). An error with **Stops on Command** off |
 | `button.keys_refresh_telemetry` | Button · diagnostic | Reads battery, firmware and TX power now (`mdi:refresh`) |
-| `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle |
+| `number.keys_ring_duration` | Number · config | `0`–`30` s, default `5`. `0` = no automatic stop; the tag plays its own built-in cycle, about a minute |
+| `switch.keys_stops_on_command` | Switch · config | Default on. Off for a tag that keeps ringing after the stop command: it is then never sent, and Ring Duration is ignored |
 | `event.keys_button` | Event · `button` | Event type `double_press`; attribute `press_count` |
 | `sensor.keys_battery` | Sensor · `battery` | `100`, `60`, `25` or `5` % (see the note below) |
 | `sensor.keys_battery_level` | Sensor · `enum` | `full`, `medium`, `low`, `critical` |
@@ -78,8 +79,8 @@ The tag reports its battery as one of four states, not as a percentage. The **Ba
 
 | Service | Fields | What it does |
 |---|---|---|
-| `eufy_smarttrack_ble.ring` | `device_id`, optional `duration` (`0`–`30` s) | Rings one or more tags. `duration` overrides the tag's Ring Duration for that call. |
-| `eufy_smarttrack_ble.stop_ring` | `device_id` | Stops the buzzer and cancels any pending automatic stop. |
+| `eufy_smarttrack_ble.ring` | `device_id`, optional `duration` (`0`–`30` s) | Rings one or more tags. `duration` overrides the tag's Ring Duration for that call. Ignored with **Stops on Command** off. |
+| `eufy_smarttrack_ble.stop_ring` | `device_id` | Sends the stop command and cancels any pending automatic stop. |
 
 ## How Passive Double-Tap "Find Phone" Works Under the Hood
 
@@ -133,7 +134,7 @@ Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/cu
 
 ### 3. Try it
 
-Press **Find it** on the card, or **Ring Tag** on the device page. The tag usually starts chiming within a few seconds; with a weak signal it can take about half a minute. It stops after five seconds. Then double-press the tag's button and watch **Button** fire.
+Press **Find it** on the card, or **Ring Tag** on the device page. The tag usually starts chiming within a few seconds; with a weak signal it can take about half a minute. After five seconds Home Assistant sends the stop. If the tag chimes on for about a minute, see [The tag keeps ringing](#the-tag-keeps-ringing). Then double-press the tag's button and watch **Button** fire.
 
 ## Dashboard card
 
@@ -141,7 +142,7 @@ The integration brings its own card, **eufy tag**. Nothing to download. When you
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard, choose **Edit**, then **Add card**. Pick any of the tag's sensors, then scroll the suggestions down to **eufy tag** under **Community**. Or choose **By card** and search for **eufy tag**. The only setting you need is the tag.
 
-The card shows the room the tag was last heard in ("Bedroom, heard 2 min ago"), the battery word the tag reports (Full, Medium, Low or Critical, read about twice a day), the last double press, and **Find it**. While the tag rings, **Find it** turns into **Stop** with the seconds left. "Ringing" is Home Assistant's own record: it starts when the tag answers the ring command and ends when it answers the stop. The tag never reports whether it is ringing. With Ring Duration 0 the tag stops by itself after a time only it knows, so the card says "Ring sent" and offers **Stop** for 30 seconds. If the tag does not answer, the card says so and never shows it as ringing. An out-of-range tag turns grey: "Last heard in Bedroom, 2:14 PM". In YAML:
+The card shows the room the tag was last heard in ("Bedroom, heard 2 min ago"), the battery word the tag reports (Full, Medium, Low or Critical, read about twice a day), the last double press, and **Find it**. While the tag rings, **Find it** turns into **Stop** with the seconds left. "Ringing" is Home Assistant's own record: it starts when the tag answers the ring command and ends when it answers the stop. The tag never reports whether it is ringing. With Ring Duration 0 the tag stops by itself, so the card shows it as ringing for about a minute, the length of the tag's own cycle. With **Stops on Command** off it does the same and offers no **Stop**. If the tag does not answer, the card says so and never shows it as ringing. An out-of-range tag turns grey: "Last heard in Bedroom, 2:14 PM". In YAML:
 
 ```yaml
 type: custom:eufy-tag-card
@@ -257,28 +258,43 @@ automation:
 The tag runs on one CR2032, and this integration is built to leave it alone:
 
 - **Listening costs the tag nothing.** Presence, signal strength, the nearest scanner and button events all come from advertisements the tag sends anyway.
-- **Connections are short and rare.** Each one connects, does one job and disconnects, so the tag drops straight back to low-power advertising.
+- **Connections are short and rare.** Each one connects, does its job and disconnects, so the tag drops straight back to low-power advertising. The longest is a ring: it stays connected until its stop is sent, 30 seconds at most after the last ring command.
 - **Battery is read lazily.** Once when the tag is first heard, then at most every 12 hours. A failed attempt backs off instead of retrying on every advertisement.
-- **Ringing refreshes the battery for free.** Every ring start reads battery, firmware and TX power right after starting the chime on the connection it already has, which pushes the next scheduled read back (stop-ring skips redundant reads so automatic stops stay fast).
+- **Ringing refreshes the battery for free.** Every ring start reads battery, firmware and TX power right after starting the chime on the connection it already has, which pushes the next scheduled read back.
 - **State is restored from disk.** Restarting Home Assistant does not wake the tag.
 
 What you can do:
 
-- Keep **Ring Duration** short. The buzzer is by far the biggest drain, and a ring with an automatic stop uses two connections (start, then stop).
+- Keep **Ring Duration** short. The buzzer is by far the biggest drain.
 - Do not put **Refresh Telemetry** or **Ring Tag** on a fast timer. Each press is a connection.
 - Replace the cell when **Battery Low** turns on. At `critical` the buzzer may be too weak to hear.
 
 ## Good to Know
 
-- **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames are the same static frames on every connection and on the tags tested, and are accepted without session negotiation (details in [the protocol notes](docs/protocol-spec.md)). On this firmware, ringing therefore works from any Bluetooth central within radio range. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
-- **A brand new tag works without the vendor app.** Pull the battery tab and it shows up by itself. Battery, room, Find it and the double press were checked on a tag that was never paired.
-- **Ring stops a little after the configured duration.** The stop is a second connection, which adds a second or two.
-- **"Did not answer" can still mean a ring.** If the ring command went out and only the tag's answer was lost, the tag may be ringing. The automatic stop is sent anyway, unless Ring Duration is 0.
+- **Verified on firmware `2.6.4`.** On firmware `2.6.4`, the `0x00E4` ring start and stop frames are the same static frames on every connection, and the tags tested acknowledge both without session negotiation (details in [the protocol notes](docs/protocol-spec.md)). The start frame rang every tag tested; the stop frame silenced one of two (see [The tag keeps ringing](#the-tag-keeps-ringing)). On this firmware, ringing therefore works from any Bluetooth central within radio range. If ringing behaves differently on another firmware, please open an issue with debug logs (see below).
+- **A brand new tag works without the vendor app.** Pull the battery tab and it shows up by itself. Battery, room, Find it and the double press were checked on a tag that was never paired. The stop command may not work on such a tag: see [The tag keeps ringing](#the-tag-keeps-ringing).
+- **The stop goes out on the ring's own connection.** It is sent when the Ring Duration is over, or at once when you press Stop. If that connection was lost, Home Assistant has to connect again first, which can take from a few seconds to a minute.
+- **"Did not answer" can still mean a ring.** If the ring command went out and only the tag's answer was lost, the tag may be ringing. The automatic stop is sent anyway, unless Ring Duration is 0 or Stops on Command is off.
 - **`home` means "within Bluetooth range of one of your scanners".** A tag heard through a wall by a single proxy can flicker; add a proxy or use the 15-minute window as your debounce.
 - **Home Assistant's iBeacon Tracker may notice the button burst** and offer it as a separate beacon. It is the same double-tap; ignore that discovery.
 - **Nothing on the tag is changed.** The integration does not pair, bind, rename or update it, so the tag keeps working with the vendor app.
 
-Enable debug logging when reporting a problem:
+## Troubleshooting
+
+### The tag keeps ringing
+
+Some tags answer the stop command and chime on. Home Assistant only knows that the tag accepted the stop, not whether it went quiet.
+
+1. While the tag rings, press **Stop** once.
+2. If it chimes on, turn off **Stops on Command** on the tag's device page, under Configuration. From then on no stop is sent to this tag. Each ring lasts about a minute, the tag's own cycle, and the card shows it that way.
+
+On releases up to 0.2.5, which do not have that switch, set **Ring Duration** to 0 and do not press Stop. That has the same effect.
+
+Do not keep pressing Stop on such a tag: the stop command can start the chime again. This was heard on one of the two tags tested, both on firmware `2.6.4`. The tag that had been set up in the vendor app went quiet on the stop command. The one added to Home Assistant without the app acknowledged it and rang for about another minute. [Issue #1](https://github.com/ciaran-png/ha-eufy-smarttrack-ble/issues/1) describes a tag never linked to the app that does not stop either. That is a correlation in very few tags. It does not show that setting the tag up in the app is what makes the difference.
+
+### Debug log
+
+Enable debug logging when reporting a problem. It shows which receiver was used, how long connecting took, and when the ring and the stop were sent and acknowledged:
 
 ```yaml
 logger:

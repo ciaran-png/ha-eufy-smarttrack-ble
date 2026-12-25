@@ -18,7 +18,7 @@ The tag advertises as a connectable BLE peripheral using a Random Static MAC. Th
 - **Out of the box (measured Thu 12/17/2026 on a never-paired tag, software radio on channel 37):**
   - Pulling the battery tab is enough. The tag starts sending the same pairing-window `ADV_IND` at once, about every `35 ms`, with no button press and no vendor app.
   - The first `ADV_IND` has no name. Its `SCAN_RSP` (`T87B0_<XXXX>`, TX Power `+4 dBm`) follows within milliseconds when a scanner asks.
-  - Battery, TX power and ring (`0x00E4`) work without any pairing or bind: two rings were answered in `4.0 s` and `2.5 s`.
+  - Battery, TX power and ring (`0x00E4`) work without any pairing or bind: two rings were answered in `4.0 s` and `2.5 s`. The stop frame does not silence every tag (see section 5).
 - **Paired Idle Mode (ultra-low-power coin-cell duty cycle):**
   - `ADV_IND` every `~2.0–6.0 s` (`connectable = True`, empty primary AD payload to conserve `CR2032` power); `SCAN_RSP` responds to active scans with `T87B0_<XXXX>`.
 
@@ -75,7 +75,7 @@ Offset  Size  Field       Description
 
 ## 5. Verified Zero-Key Standalone Buzzer Ring & Stop Sequence
 
-Hardware testing confirmed that **no account, no serial number, no cloud token, and no `0x0022` session key exchange are required** to ring and silence the piezo alarm over BLE:
+Hardware testing confirmed that **no account, no serial number, no cloud token, and no `0x0022` session key exchange are required** to ring the piezo alarm over BLE. The stop frame is accepted the same way, but it does not silence every tag (see step 4 and the observation below):
 
 1. **Enable Indications** on `6e400002-b5a3-f393-e0a9-e50e24dcca9e` (`CCCD = 0x0200`).
 2. **Send `0x0001` (`CONNECT` handshake with current Unix timestamp in TLV `A1 04 <u32_le> A2 00`):**
@@ -88,14 +88,28 @@ Hardware testing confirmed that **no account, no serial number, no cloud token, 
 4. **Send `0x00E4` — Buzzer Ring STOP (`26 B` static frame):**
    - TX (`26 B`): `ff 09 1a 00 03 00 01 00 e4 7b 1f 4d 8b b6 44 6e 22 a2 3f 8e d0 fd 92 79 d6 15`
    - RX (`26 B`, `0x08E4`): `ff 09 1a 00 03 00 01 08 e4 58 9c ad cd e8 26 62 23 e9 ea d5 ff 1f 26 ba 42 c1`
-   - *Effect:* Piezo buzzer stops immediately.
+   - *Effect:* depends on the tag. On one tag the buzzer stops; on another the same acknowledged frame starts the chime. The reply does not tell the two apart.
 5. **Disconnect GATT cleanly** so the tag returns to ultra-low-power passive advertising.
+
+### Ring Length and the Stop Frame on Two Tags (measured Fri 12/25/2026, firmware `2.6.4`, with a microphone)
+
+| | Tag A | Tag B |
+|---|---|---|
+| History | Set up in the vendor app | Added to Home Assistant without the vendor app, per the owner's notes |
+| Ring with no stop | About `60 s`, then ends by itself | Not timed |
+| Stop frame | Acknowledged, the buzzer goes silent | Acknowledged, the chime starts: after `46 s` of silence one stop frame made it ring for about a minute |
+
+A user reports a third tag, never linked to the app, that also rings on after the stop (issue #1). Two tags and one report are a correlation. They do not show that the set-up in the vendor app is the cause.
+
+What follows for a client:
+- The acknowledgement (`0x08E4`) means that the tag accepted the frame, not that it is silent. The start and stop acknowledgements are byte for byte the same.
+- Connecting for the stop alone took `13 s` to `61 s` in these tests, so a ring meant to last `5 s` sounded for about `21 s`. Keep the connection of the ring open and send the stop on it, without a second `CONNECT`. How long a tag keeps such an idle connection after `CONNECT` has not been measured.
 
 ### Why the Static `0x00E4` Payloads Are Model-Wide on Firmware `2.6.4`
 In USB HCI packet captures of initial pairing vs. subsequent reconnections:
 - Frame `0x0029` (`GET_DEVICE_INFO`), sent **before** the phone knows the tag's serial number or internal MAC and **before** `0x0022` (`GET_AES_KEY`), carries the exact same 16-byte ciphertext (`76 97 d5 aa bd ee 31 4e 72 a2 07 41 af 97 4e ee`) and receives the exact same 64-byte encrypted response both before `0x0022` (Connection #1) and after `0x0022` (Connection #2).
 - `0x00EB` (enable Find Phone) and `0x00E4` (Ring Start) carry the exact same 16-byte ciphertext block (`5b 41 ec 05 7e d6 31 96 b7 cf ae be 3c 22 ec a2`), and the tag accepts `0x0001` + `0x00E4` standalone without `0x0022` ever being sent.
-- These observations are consistent with `0x0022` not installing a per-connection or per-device cipher key on `T87B0` FW `2.6.4`: the same static frames are accepted on every connection and on the tags tested, as a model-wide static cipher key would allow. Limitation: on this firmware the ring start and stop frames work from any Bluetooth central in radio range, without pairing.
+- These observations are consistent with `0x0022` not installing a per-connection or per-device cipher key on `T87B0` FW `2.6.4`: the same static frames are acknowledged on every connection and by the tags tested, as a model-wide static cipher key would allow. Limitation: on this firmware the ring start and stop frames are accepted from any Bluetooth central in radio range, without pairing.
 
 ### Additional Captured `FF09` Opcodes (for completeness)
 | Request `cmd` | Reply `cmd` | Request Size | Reply Size | Role |

@@ -5,9 +5,6 @@ const DOMAIN = "eufy_smarttrack_ble";
 const CARD = "eufy-tag-card";
 // The tracker counts the tag as away after 15 minutes without hearing it.
 const AWAY_SECONDS = 15 * 60;
-// A ring with no automatic stop has no known end; after this long the card
-// stops offering Stop for it.
-const OPEN_RING_SECONDS = 30;
 const NOTE_SECONDS = 30;
 
 // The tag reports one of four battery words, never a percent.
@@ -260,6 +257,10 @@ class EufyTagCard extends HTMLElement {
       // No toast: the result shows on the card. The call only returns once
       // the tag answered; no answer comes back as an error.
       await this._hass.callService("button", "press", { entity_id: id }, undefined, false);
+      if (kind === "stop") {
+        this._note = "The tag accepted the stop.";
+        this._noteAt = Date.now();
+      }
     } catch (err) {
       this._note = (err && err.message) || "The tag did not answer. Move it closer and try again.";
       this._error = true;
@@ -287,7 +288,7 @@ class EufyTagCard extends HTMLElement {
     const name = this._config.name || (device && (device.name_by_user || device.name)) || "eufy tag";
     const compact = this._config.layout === "compact";
     const now = Date.now();
-    if (this._error && this._noteAt && now - this._noteAt > NOTE_SECONDS * 1000) {
+    if (this._note && this._noteAt && now - this._noteAt > NOTE_SECONDS * 1000) {
       this._note = "";
       this._error = false;
     }
@@ -327,14 +328,15 @@ class EufyTagCard extends HTMLElement {
     const statusText = status.replace(/<[^>]*>/g, "");
 
     // Home Assistant's record of the last ring it sent. The tag itself never
-    // says whether it is ringing.
+    // says whether it is ringing. A ring with no automatic stop has no known
+    // end; the record then lasts about a minute, like the tag's own cycle.
     const ra = (ringState && ringState.attributes) || {};
-    const started = ra.ring_started ? new Date(ra.ring_started) : null;
     const ends = ra.ring_ends ? new Date(ra.ring_ends) : null;
     let ring = null;
     if (ra.stop_failed) ring = "stop_failed";
     else if (ra.ringing && ends) ring = ends > now ? "timed" : "stopping";
-    else if (ra.ringing && started && now - started < OPEN_RING_SECONDS * 1000) ring = "open";
+    else if (ra.ringing) ring = "open";
+    const canStop = ra.stops_on_command !== false;
 
     let body;
     if (mode === "empty") {
@@ -358,27 +360,28 @@ class EufyTagCard extends HTMLElement {
 
       let action = "";
       let ringNote = "";
-      const showStop = ring && stopId;
+      const showStop = ring && stopId && canStop;
       if (showStop) {
         const off = this._busy === "stop";
         action = `<button class="find stop" data-stop="${esc(stopId)}" ${off ? "disabled" : ""} aria-label="Stop the ring"><ha-icon icon="${off ? "mdi:loading" : "mdi:bell-off-outline"}"></ha-icon><span class="label">Stop</span></button>`;
         if (ring === "timed") {
           const left = Math.max(1, Math.ceil((ends - now) / 1000));
-          ringNote = `Ringing. Stops in ${left} s.`;
-        } else if (ring === "stopping") ringNote = "Stopping the ring.";
-        else if (ring === "open") ringNote = "Ring sent. The tag stops by itself.";
+          ringNote = `Ringing. The stop is sent in ${left} s.`;
+        } else if (ring === "stopping") ringNote = "Sending the stop.";
+        else if (ring === "open") ringNote = "Ringing for about a minute, unless you press Stop.";
       } else if (ents.ring) {
         const off = !!this._busy || mode === "away";
         const label = this._busy === "ring" ? "Connecting" : "Find it";
         action = `<button class="find" data-ring="${esc(ents.ring)}" ${off ? "disabled" : ""} aria-label="${mode === "away" ? "Find it is off while the tag is out of range" : "Find it: make the tag ring"}"><ha-icon icon="${this._busy === "ring" ? "mdi:loading" : "mdi:bell-ring-outline"}"></ha-icon><span class="label">${label}</span></button>`;
+        if (ring) ringNote = "Ringing for about a minute. This tag cannot be stopped from here.";
       }
       if (this._busy === "ring") ringNote = "Connecting to the tag. This can take a few seconds.";
 
       let note = "";
       if (ring === "stop_failed") {
         note = `<div class="note error" role="status" aria-live="polite"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>The ring could not be stopped. The tag may still be ringing. Press Stop to try again.</span></div>`;
-      } else if (this._note) {
-        note = `<div class="note error" role="status" aria-live="polite"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._note)}</span></div>`;
+      } else if (this._note && (this._error || !ring)) {
+        note = `<div class="note${this._error ? " error" : ""}" role="status" aria-live="polite"><ha-icon icon="${this._error ? "mdi:alert-circle-outline" : "mdi:information-outline"}"></ha-icon><span>${esc(this._note)}</span></div>`;
       } else if (ringNote) {
         note = `<div class="note ring" role="status" aria-live="polite"><ha-icon icon="mdi:bell-ring-outline"></ha-icon><span>${esc(ringNote)}</span></div>`;
       }

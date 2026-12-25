@@ -1,6 +1,7 @@
 """The room on the receiver sensor, Home Assistant's ring record, last seen, the card."""
 from __future__ import annotations
 
+import base64
 import inspect
 import datetime as dt
 import json
@@ -403,6 +404,60 @@ def test_card_file_parses() -> None:
     if node is None:
         pytest.skip("node is not installed")
     subprocess.run([node, "--check", str(CARD_JS)], check=True)
+
+
+_CARD_HARNESS = """
+globalThis.HTMLElement = class {
+  attachShadow() { this.shadowRoot = { addEventListener() {}, innerHTML: "", querySelector: () => null }; }
+};
+let Card;
+globalThis.customElements = { get: () => undefined, define: (_n, c) => { Card = c; } };
+globalThis.window = globalThis;
+await import(process.argv[1]);
+const input = JSON.parse(process.argv[2]);
+const entities = {};
+for (const [key, id] of Object.entries({ ring: "button.r", stop_ring: "button.s", last_seen: "sensor.l" }))
+  entities[id] = { entity_id: id, device_id: "d", platform: "eufy_smarttrack_ble", translation_key: key };
+const now = new Date().toISOString();
+const card = new Card();
+card.setConfig({ device: "d" });
+card.hass = {
+  entities, devices: {}, callService: async () => {},
+  states: { "sensor.l": { state: now, attributes: {} }, "button.r": { state: now, attributes: input.attrs } },
+};
+if (input.press) await card._press("button.s", "stop");
+console.log(card.shadowRoot.innerHTML.replace(/<style>[^]*<[/]style>/, ""));
+"""
+
+
+def render_card(attrs: dict, *, press_stop: bool = False) -> str:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = "data:text/javascript;base64," + base64.b64encode(CARD_JS.read_bytes()).decode()
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", _CARD_HARNESS, source,
+         json.dumps({"attrs": attrs, "press": press_stop})],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return result.stdout
+
+
+def test_card_has_no_stop_for_a_tag_that_does_not_stop() -> None:
+    old = (dt.datetime.now(dt.UTC) - dt.timedelta(seconds=45)).isoformat()
+    attrs = {"ringing": True, "ring_started": old, "ring_ends": None, "stop_failed": False}
+    html = render_card({**attrs, "stops_on_command": False})
+    assert "data-stop" not in html and "data-ring" in html
+    assert "Ringing for about a minute. This tag cannot be stopped from here." in html
+
+    html = render_card({**attrs, "stops_on_command": True})  # Ring Duration 0
+    assert "data-stop" in html and "Ringing for about a minute, unless you press Stop." in html
+
+
+def test_card_says_the_stop_was_accepted_and_no_more() -> None:
+    html = render_card({"ringing": False, "stops_on_command": True}, press_stop=True)
+    assert "The tag accepted the stop." in html
+    assert "note error" not in html and "data-ring" in html
 
 
 def test_screen_words_follow_the_house_rules() -> None:

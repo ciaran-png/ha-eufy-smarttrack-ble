@@ -139,9 +139,17 @@
       "tx_power": {
         "name": "TX Power"
       }
+    },
+    "switch": {
+      "stops_on_command": {
+        "name": "Stops on Command"
+      }
     }
   },
   "exceptions": {
+    "cannot_stop": {
+      "message": "{name} cannot be stopped from Home Assistant. It rings for about a minute and then ends by itself. If this tag does stop when asked, turn on its Stops on Command setting."
+    },
     "command_failed": {
       "message": "{name} did not answer. Move it closer to a Bluetooth adapter or proxy that can connect, then try again."
     },
@@ -174,17 +182,17 @@
           "name": "Tag"
         },
         "duration": {
-          "description": "Seconds to ring before stopping automatically. 0 lets the tag play its built-in cycle. Defaults to the tag's Ring Duration setting.",
+          "description": "Seconds until the stop command is sent. 0 lets the tag play its built-in cycle of about a minute. Defaults to the tag's Ring Duration setting. Ignored for a tag with Stops on Command turned off.",
           "name": "Duration"
         }
       },
       "name": "Ring tag"
     },
     "stop_ring": {
-      "description": "Stops the tag's buzzer.",
+      "description": "Sends the stop command to the tag. Not possible for a tag with Stops on Command turned off.",
       "fields": {
         "device_id": {
-          "description": "The SmartTrack Link tags to silence.",
+          "description": "The SmartTrack Link tags to send the stop command to.",
           "name": "Tag"
         }
       },

@@ -24,7 +24,7 @@ async def async_setup_entry(
 
 
 class SmartTrackRingDuration(SmartTrackEntity, NumberEntity):
-    """How long Ring Tag sounds before it is stopped automatically (0 = never)."""
+    """How long after Ring Tag the stop command is sent (0 = never)."""
 
     _attr_translation_key = "ring_duration"
     _attr_icon = "mdi:timer-outline"

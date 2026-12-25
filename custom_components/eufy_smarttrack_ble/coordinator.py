@@ -19,10 +19,10 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -41,6 +41,7 @@ from .const import (
     HISTORY_CLEAR_IDLE_SECONDS,
     PRESENCE_TIMEOUT_SECONDS,
     REPLY_TIMEOUT_SECONDS,
+    RING_CYCLE_SECONDS,
     STORAGE_VERSION,
     TELEMETRY_FRESH_ADVERT_SECONDS,
     TELEMETRY_POLL_INTERVAL_SECONDS,
@@ -81,6 +82,7 @@ from .protocol import (
 
 _LOGGER = logging.getLogger(__name__)
 _TRAILING_MAC_RE = re.compile(r"\s*\((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\)\s*$")
+_LINK_ERRORS = (BleakError, TimeoutError, OSError, EOFError, SmartTrackProtocolError)
 
 type ButtonListener = Callable[[str], None]
 
@@ -93,6 +95,14 @@ class _RingProgress:
     sent: bool = False
     # The tag acknowledged it.
     answered: bool = False
+
+
+@dataclass(slots=True)
+class _OpenLink:
+    """A connection on which the tag has answered CONNECT."""
+
+    client: BleakClient
+    replies: asyncio.Queue[Frame]
 
 
 def scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | None:
@@ -110,6 +120,17 @@ def scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | None
         if cleaned:
             return cleaned
     return source
+
+
+def _receiver_name(client: BleakClient) -> str:
+    """Return the name of the adapter or proxy a link runs through, for the log.
+
+    Home Assistant's Bluetooth wrapper picks the receiver while it connects and
+    keeps it in a private attribute. The name is given without its address.
+    """
+    scanner = getattr(client, "_connected_scanner", None)
+    name = getattr(scanner, "name", None)
+    return _TRAILING_MAC_RE.sub("", str(name or "")).strip() or "an unnamed receiver"
 
 
 def _entry_ids(device: dr.DeviceEntry) -> list[str]:
@@ -194,10 +215,18 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
+        # Taken for each exchange with the tag, connecting included. It is free
+        # while a ring only waits for its automatic stop on the open link.
         self._gatt_lock = asyncio.Lock()
+        # The link of the last ring, open until the ring is stopped. Whenever it
+        # is open and the lock is free, ``_auto_stop_task`` is there to close it.
+        self._link: _OpenLink | None = None
         self._debouncer = BurstDebouncer(BURST_WINDOW_SECONDS, BURST_GAP_SECONDS)
         self._button_listeners: list[ButtonListener] = []
         self._auto_stop_task: asyncio.Task[None] | None = None
+        # The ring duration is over and the automatic stop is being sent.
+        self._auto_stop_due = False
+        self._unsub_ring_cycle: CALLBACK_TYPE | None = None
         self._telemetry_task: asyncio.Task[None] | None = None
         self._telemetry_failures = 0
         self._next_telemetry_attempt_mono = 0.0
@@ -313,29 +342,35 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         while self._unsubs:
             self._unsubs.pop()()
         self._cancel_auto_stop()
+        self._cancel_ring_cycle()
         task = self._telemetry_task
         self._telemetry_task = None
         if task is not None and not task.done():
             task.cancel()
 
-    @callback
-    def _async_on_hass_stop(self, _event: Event) -> None:
+    async def _async_on_hass_stop(self, _event: Event) -> None:
         self._unsub_stop = None
         self._async_teardown()
         # Store flushes delayed saves during Home Assistant's final write.
         self._store.async_delay_save(self.state.to_store, 0)
+        await self._async_close_link()
 
     async def async_stop(self) -> None:
         """Unload: stop listening, cancel pending work and flush the Store."""
         was_stopping = self._stopping
-        pending_telemetry = self._telemetry_task
+        pending = [
+            task
+            for task in (self._telemetry_task, self._auto_stop_task)
+            if task is not None and not task.done()
+        ]
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
         self._async_teardown()
-        if pending_telemetry is not None and not pending_telemetry.done():
+        await self._async_close_link()
+        for task in pending:
             with contextlib.suppress(asyncio.CancelledError, Exception):
-                await pending_telemetry
+                await task
         if not was_stopping:
             await self._store.async_save(self.state.to_store())
 
@@ -522,6 +557,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             self._stopping
             or adv_age > TELEMETRY_FRESH_ADVERT_SECONDS
             or self._gatt_lock.locked()
+            or self._link is not None
             or (self._telemetry_task is not None and not self._telemetry_task.done())
             or not self._telemetry_poll_due()
             or bluetooth.async_ble_device_from_address(
@@ -558,7 +594,11 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
     # ------------------------------------------------------------------
 
     async def _async_gatt_session(
-        self, ring_payload: bytes | None, progress: _RingProgress | None = None
+        self,
+        ring_payload: bytes | None,
+        progress: _RingProgress | None = None,
+        *,
+        hold: bool = False,
     ) -> None:
         """Connect, read telemetry, optionally send one ring command, disconnect.
 
@@ -567,14 +607,20 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         got, for a caller that has to know after a failure. A command the tag
         acknowledged counts as done: what fails after the acknowledgement is
         logged and not raised.
+
+        With ``hold`` the link stays open once the tag has acknowledged the
+        command, and the caller has to schedule the automatic stop that closes
+        it. A link that is open already is used instead of a new connection.
         """
         if progress is None:
             progress = _RingProgress()
-        if self._stopping:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="unloading"
-            )
+        self._raise_if_stopping()
         async with self._gatt_lock:
+            if self._link is not None and await self._async_use_open_link(
+                ring_payload, progress, hold=hold
+            ):
+                return
+            self._raise_if_stopping()
             ble_device = bluetooth.async_ble_device_from_address(
                 self.hass, self.address, connectable=True
             )
@@ -585,6 +631,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                     translation_placeholders={"name": self.state.name},
                 )
             client: BleakClient | None = None
+            started = time.monotonic()
             try:
                 async with asyncio.timeout(CONNECT_TIMEOUT_SECONDS):
                     client = await establish_connection(
@@ -593,12 +640,21 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                         self.state.name,
                         max_attempts=CONNECT_MAX_ATTEMPTS,
                     )
+                _LOGGER.debug(
+                    "Connected to %s through %s in %.1f s",
+                    self.state.name,
+                    _receiver_name(client),
+                    time.monotonic() - started,
+                )
+                self._raise_if_stopping()
                 async with asyncio.timeout(GATT_SESSION_TIMEOUT_SECONDS):
                     if ring_payload is not None:
                         # Send CONNECT + RING immediately so slow proxies never
                         # hit the ~5 s unauthenticated idle watchdog.
-                        await self._async_send_ring_command(client, ring_payload, progress)
-                        if ring_payload == RING_START_PAYLOAD:
+                        await self._async_send_ring_command(
+                            client, ring_payload, progress, hold=hold
+                        )
+                        if ring_payload == RING_START_PAYLOAD and self._link is None:
                             await self._async_read_telemetry(client, include_identity=False)
                     else:
                         got_telemetry = await self._async_read_telemetry(
@@ -611,7 +667,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                             raise SmartTrackProtocolError(
                                 "no telemetry characteristic could be read"
                             )
-            except (BleakError, TimeoutError, OSError, EOFError, SmartTrackProtocolError) as err:
+            except _LINK_ERRORS as err:
                 detail = str(err) or type(err).__name__
                 if not progress.answered:
                     _LOGGER.debug("GATT session with %s failed: %s", self.state.name, detail)
@@ -628,22 +684,97 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                     detail,
                 )
             finally:
-                if client is not None:
+                if client is not None and self._link is None:
                     with contextlib.suppress(asyncio.CancelledError):
                         await asyncio.shield(self._async_disconnect(client))
                 if not self._stopping:
                     self.async_update_listeners()
+
+    def _raise_if_stopping(self) -> None:
+        if self._stopping:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="unloading"
+            )
+
+    def _may_hold(self) -> bool:
+        """Return True while an automatic stop can still follow on an open link."""
+        return self.state.stops_on_command and not self._stopping
+
+    async def _async_use_open_link(
+        self, ring_payload: bytes | None, progress: _RingProgress, *, hold: bool
+    ) -> bool:
+        """Run one exchange on the link a ring left open; the lock is held.
+
+        Returns False when the link turned out to be gone. It is closed then,
+        and the caller connects again.
+        """
+        link = self._link
+        assert link is not None
+        keep = False
+        try:
+            if not link.client.is_connected:
+                raise BleakError("the link was lost")
+            async with asyncio.timeout(GATT_SESSION_TIMEOUT_SECONDS):
+                if ring_payload is None:
+                    got_telemetry = await self._async_read_telemetry(
+                        link.client, include_identity=False
+                    )
+                    if not link.client.is_connected:
+                        raise BleakError("the link was lost")
+                    keep = self._may_hold()
+                    if not got_telemetry:
+                        # The ring still needs this link for its stop, so do not
+                        # give it up for another try at the battery.
+                        raise HomeAssistantError(
+                            translation_domain=DOMAIN,
+                            translation_key="command_failed",
+                            translation_placeholders={"name": self.state.name},
+                        )
+                else:
+                    _LOGGER.debug("Reusing the open link to %s", self.state.name)
+                    await self._async_send_ring_frame(link, ring_payload, progress)
+                    keep = hold and self._may_hold()
+                    if ring_payload == RING_START_PAYLOAD and not keep:
+                        await self._async_read_telemetry(link.client, include_identity=False)
+        except _LINK_ERRORS as err:
+            _LOGGER.debug(
+                "The open link to %s is of no use any more: %s",
+                self.state.name,
+                str(err) or type(err).__name__,
+            )
+            return progress.answered
+        finally:
+            if not keep:
+                try:
+                    await self._async_close_link()
+                except asyncio.CancelledError:
+                    if not progress.answered:
+                        raise
+            if not self._stopping:
+                self.async_update_listeners()
+        return True
+
+    async def _async_close_link(self) -> None:
+        """Disconnect the link a ring left open, if there is one."""
+        link, self._link = self._link, None
+        if link is not None:
+            await asyncio.shield(self._async_disconnect(link.client))
 
     async def _async_disconnect(self, client: BleakClient) -> None:
         """Always release the link so the tag returns to low-power advertising."""
         try:
             async with asyncio.timeout(DISCONNECT_TIMEOUT_SECONDS):
                 await client.disconnect()
+            _LOGGER.debug("Disconnected from %s", self.state.name)
         except (BleakError, TimeoutError, OSError, EOFError) as err:
             _LOGGER.debug("Disconnect from %s failed: %s", self.state.name, err)
 
     async def _async_read_telemetry(
-        self, client: BleakClient, *, include_identity: bool
+        self,
+        client: BleakClient,
+        *,
+        include_identity: bool,
+        budget: float = TELEMETRY_READ_BUDGET_SECONDS,
     ) -> bool:
         """Read the unauthenticated characteristics; return True if any decoded."""
         uuids = [UUID_CHAR_BATTERY, UUID_CHAR_FIRMWARE, UUID_CHAR_TX_POWER]
@@ -651,7 +782,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             uuids += [UUID_CHAR_MANUFACTURER, UUID_CHAR_MODEL]
         values: dict[str, bytes] = {}
         try:
-            async with asyncio.timeout(TELEMETRY_READ_BUDGET_SECONDS):
+            async with asyncio.timeout(budget):
                 for uuid in uuids:
                     # The command pipe must never be read; see docs/protocol-spec.md.
                     assert uuid != UUID_COMMAND_PIPE
@@ -702,9 +833,18 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         return decoded_any
 
     async def _async_send_ring_command(
-        self, client: BleakClient, ring_payload: bytes, progress: _RingProgress
+        self,
+        client: BleakClient,
+        ring_payload: bytes,
+        progress: _RingProgress,
+        *,
+        hold: bool,
     ) -> None:
-        """Subscribe, CONNECT, send 0x00E4 and wait for both acknowledgements."""
+        """Subscribe, CONNECT, send 0x00E4 and wait for both acknowledgements.
+
+        With ``hold`` the link and its subscription are kept in ``_link`` for
+        the stop command, which then needs no second CONNECT.
+        """
         assembler = FrameAssembler()
         replies: asyncio.Queue[Frame] = asyncio.Queue()
 
@@ -722,19 +862,40 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 raise SmartTrackProtocolError(
                     f"CONNECT rejected with status 0x{connect_reply.payload[0]:02X}"
                 )
-            # From here on the tag may have the frame, whatever becomes of the
-            # write call or of the reply.
-            progress.sent = True
-            await client.write_gatt_char(
-                UUID_COMMAND_PIPE, build_frame(CMD_RING, ring_payload), response=False
-            )
-            await self._async_await_reply(replies, reply_cmd(CMD_RING))
-            progress.answered = True
+            link = _OpenLink(client, replies)
+            await self._async_send_ring_frame(link, ring_payload, progress)
+            if hold and self._may_hold():
+                self._link = link
+                _LOGGER.debug("Keeping the link to %s open for the stop", self.state.name)
         finally:
-            try:
-                await client.stop_notify(UUID_COMMAND_PIPE)
-            except (BleakError, TimeoutError, OSError, EOFError) as err:
-                _LOGGER.debug("stop_notify failed: %s", err)
+            if self._link is None:
+                try:
+                    await client.stop_notify(UUID_COMMAND_PIPE)
+                except (BleakError, TimeoutError, OSError, EOFError) as err:
+                    _LOGGER.debug("stop_notify failed: %s", err)
+
+    async def _async_send_ring_frame(
+        self, link: _OpenLink, ring_payload: bytes, progress: _RingProgress
+    ) -> None:
+        """Send one 0x00E4 frame and wait for its acknowledgement."""
+        what = "ring" if ring_payload == RING_START_PAYLOAD else "stop"
+        if what == "stop":
+            # The last word on it: the setting may have changed while connecting.
+            self._raise_if_not_stoppable()
+        # Ring and stop are answered alike. A reply that is here before the
+        # command goes out belongs to an earlier one.
+        while not link.replies.empty():
+            link.replies.get_nowait()
+        # From here on the tag may have the frame, whatever becomes of the
+        # write call or of the reply.
+        progress.sent = True
+        await link.client.write_gatt_char(
+            UUID_COMMAND_PIPE, build_frame(CMD_RING, ring_payload), response=False
+        )
+        _LOGGER.debug("Sent the %s command to %s", what, self.state.name)
+        await self._async_await_reply(link.replies, reply_cmd(CMD_RING))
+        progress.answered = True
+        _LOGGER.debug("%s acknowledged the %s command", self.state.name, what)
 
     @staticmethod
     async def _async_await_reply(replies: asyncio.Queue[Frame], expected_cmd: int) -> Frame:
@@ -755,16 +916,17 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
     # ------------------------------------------------------------------
 
     async def async_ring(self, duration: int | None = None) -> None:
-        """Start the buzzer; stop it again after ``duration`` seconds unless 0.
+        """Start the buzzer; send the stop after ``duration`` seconds unless 0.
 
-        ``duration`` overrides the stored Ring Duration for this call only.
+        ``duration`` overrides the stored Ring Duration for this call only. It
+        does not apply to a tag that does not stop on command.
         """
         seconds = (
             self.state.ring_duration if duration is None else clamp_ring_duration(duration)
         )
         progress = _RingProgress()
         try:
-            await self._async_gatt_session(RING_START_PAYLOAD, progress)
+            await self._async_gatt_session(RING_START_PAYLOAD, progress, hold=seconds > 0)
         except (Exception, asyncio.CancelledError):
             # No answer, or the caller stopped waiting. If the ring frame went
             # out the tag may be ringing all the same, so make sure an automatic
@@ -774,11 +936,14 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 self._schedule_auto_stop(seconds)
             raise
         # The tag answered the ring command, so it is ringing now.
+        if not self.state.stops_on_command:
+            seconds = 0
         now = dt_util.utcnow()
         self.state.ring_started = now
         self.state.ring_ends = now + timedelta(seconds=seconds) if seconds > 0 else None
         self.state.ring_stop_failed = False
         if not self._stopping:
+            self._start_ring_cycle()
             self.async_update_listeners()
         self._schedule_auto_stop(seconds)
 
@@ -786,7 +951,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
     def _schedule_auto_stop(self, seconds: int) -> None:
         """Replace a pending automatic stop with one ``seconds`` from now (0 = none)."""
         self._cancel_auto_stop()
-        if seconds > 0 and not self._stopping:
+        if seconds > 0 and self._may_hold():
             self._auto_stop_task = self.entry.async_create_background_task(
                 self.hass,
                 self._async_auto_stop(seconds),
@@ -794,28 +959,82 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             )
 
     async def async_stop_ring(self) -> None:
-        """Silence the buzzer now and drop any pending automatic stop."""
+        """Send the stop command now and drop any pending automatic stop."""
+        self._raise_if_not_stoppable()
+        task = self._auto_stop_task
+        if task is not None and self._auto_stop_due:
+            # The automatic stop is on its way. Starting over would only lose
+            # the connection it has or is making.
+            await asyncio.wait([task])
+            if not task.cancelled() and task.exception() is None:
+                if self.state.ring_stop_failed:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="command_failed",
+                        translation_placeholders={"name": self.state.name},
+                    )
+                return
         self._cancel_auto_stop()
         try:
             await self._async_gatt_session(RING_STOP_PAYLOAD)
+        except asyncio.CancelledError:
+            if self._link is not None and self._auto_stop_task is None:
+                # Given up on before it was sent, with the ring's link still
+                # open. Let the automatic stop send it and close the link.
+                self._schedule_auto_stop(1)
+            raise
         except HomeAssistantError:
-            if self.state.ring_started is not None:
+            if self.state.ring_started is not None and self.state.stops_on_command:
                 # The automatic stop is cancelled and the stop got no answer:
                 # the tag may still be ringing, so say that instead of a countdown.
                 self.state.ring_stop_failed = True
                 if not self._stopping:
                     self.async_update_listeners()
             raise
+        # A ring that was still connecting has scheduled its own stop meanwhile.
+        self._cancel_auto_stop()
         self._clear_ring()
+
+    def _raise_if_not_stoppable(self) -> None:
+        if not self.state.stops_on_command:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="cannot_stop",
+                translation_placeholders={"name": self.state.name},
+            )
 
     @callback
     def _clear_ring(self) -> None:
-        """The tag answered the stop command."""
+        """End the ring record: the tag accepted the stop, or its cycle is over."""
+        self._cancel_ring_cycle()
         self.state.ring_started = None
         self.state.ring_ends = None
         self.state.ring_stop_failed = False
         if not self._stopping:
             self.async_update_listeners()
+
+    @callback
+    def _start_ring_cycle(self) -> None:
+        """End the ring record by itself when the tag's own cycle is over."""
+        self._cancel_ring_cycle()
+        self._unsub_ring_cycle = async_call_later(
+            self.hass, RING_CYCLE_SECONDS, self._async_ring_cycle_over
+        )
+
+    @callback
+    def _cancel_ring_cycle(self) -> None:
+        if self._unsub_ring_cycle is not None:
+            self._unsub_ring_cycle()
+            self._unsub_ring_cycle = None
+
+    @callback
+    def _async_ring_cycle_over(self, _now: dt.datetime) -> None:
+        self._unsub_ring_cycle = None
+        if self._auto_stop_task is not None:
+            # Still trying to stop it; how that ends decides the record.
+            self._start_ring_cycle()
+        elif not self.state.ring_stop_failed:
+            self._clear_ring()
 
     async def async_refresh_telemetry(self) -> None:
         """Read battery, firmware and TX power now (one short connection)."""
@@ -829,15 +1048,50 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         self.async_update_listeners()
 
     @callback
+    def async_set_stops_on_command(self, stops: bool) -> None:
+        """Store whether the stop command works on this tag; off means never send it."""
+        self.state.stops_on_command = stops
+        if not stops:
+            self._cancel_auto_stop()
+            if self._link is not None:
+                self._auto_stop_task = self.entry.async_create_background_task(
+                    self.hass,
+                    self._async_release_link(),
+                    name=f"{DOMAIN}_release_{self.entry.entry_id}",
+                )
+            # The tag now plays its own cycle to the end.
+            self.state.ring_ends = None
+            self.state.ring_stop_failed = False
+            started = self.state.ring_started
+            cycle = timedelta(seconds=RING_CYCLE_SECONDS)
+            if started is not None and dt_util.utcnow() - started >= cycle:
+                self._clear_ring()
+        self._schedule_save(1.0)
+        self.async_update_listeners()
+
+    async def _async_release_link(self) -> None:
+        """Close the link of a ring that gets no automatic stop any more."""
+        try:
+            async with self._gatt_lock:
+                await self._async_close_link()
+        finally:
+            if self._auto_stop_task is asyncio.current_task():
+                self._auto_stop_task = None
+
+    @callback
     def _cancel_auto_stop(self) -> None:
         task = self._auto_stop_task
         self._auto_stop_task = None
+        self._auto_stop_due = False
         if task is not None and not task.done() and task is not asyncio.current_task():
             task.cancel()
 
     async def _async_auto_stop(self, seconds: int) -> None:
+        due = time.monotonic() + seconds
         try:
-            await asyncio.sleep(seconds)
+            await self._async_read_held_telemetry(min(TELEMETRY_READ_BUDGET_SECONDS, seconds))
+            await asyncio.sleep(max(0.0, due - time.monotonic()))
+            self._auto_stop_due = True
             try:
                 await self._async_gatt_session(RING_STOP_PAYLOAD)
             except HomeAssistantError:
@@ -857,6 +1111,21 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         finally:
             if self._auto_stop_task is asyncio.current_task():
                 self._auto_stop_task = None
+                self._auto_stop_due = False
+                await self._async_close_link()
+
+    async def _async_read_held_telemetry(self, budget: float) -> None:
+        """Read the battery on a ring's open link, after the ring call has returned."""
+        async with self._gatt_lock:
+            if self._link is None:
+                return
+            try:
+                await self._async_read_telemetry(
+                    self._link.client, include_identity=False, budget=budget
+                )
+            except Exception as err:  # noqa: BLE001 - the stop matters more
+                _LOGGER.debug("Battery read during a ring failed: %s", err)
+        self.async_update_listeners()
 
 
 def _advert_age(service_info: bluetooth.BluetoothServiceInfoBleak) -> float:

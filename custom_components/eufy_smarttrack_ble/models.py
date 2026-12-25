@@ -46,8 +46,10 @@ class SmartTrackState:
     last_button_press: dt.datetime | None = None
     button_press_count: int = 0
 
-    # User setting.
+    # User settings. ``stops_on_command`` is off for a tag that answers the stop
+    # command but rings on; it is then never sent.
     ring_duration: int = DEFAULT_RING_DURATION
+    stops_on_command: bool = True
 
     # Live only, never stored. ``room`` is the area of the receiver that heard
     # the tag last; it is kept while the tag is away so the card can say
@@ -56,7 +58,7 @@ class SmartTrackState:
     # Home Assistant's own record of a ring: set when the tag answers the
     # ring command, cleared when it answers the stop. The tag never reports
     # whether it is ringing. ``ring_ends`` is None for a ring with no
-    # automatic stop (duration 0), whose end only the tag knows.
+    # automatic stop; its record is cleared after the tag's own cycle.
     ring_started: dt.datetime | None = None
     ring_ends: dt.datetime | None = None
     ring_stop_failed: bool = False
@@ -99,6 +101,7 @@ class SmartTrackState:
             "tx_power": self.tx_power,
             "button_press_count": self.button_press_count,
             "ring_duration": self.ring_duration,
+            "stops_on_command": self.stops_on_command,
         }
         for field_name in _DATETIME_FIELDS:
             value: dt.datetime | None = getattr(self, field_name)
@@ -124,6 +127,8 @@ class SmartTrackState:
         duration = data.get("ring_duration")
         if _is_int(duration) and MIN_RING_DURATION <= duration <= MAX_RING_DURATION:
             self.ring_duration = duration
+        if isinstance(stops := data.get("stops_on_command"), bool):
+            self.stops_on_command = stops
         for field_name in _DATETIME_FIELDS:
             raw = data.get(field_name)
             if not isinstance(raw, str) or not raw:

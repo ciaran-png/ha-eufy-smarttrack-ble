@@ -150,6 +150,7 @@ async def test_setup_creates_every_entity_without_connecting(
         "sensor.keys_nearest_scanner",
         "sensor.keys_signal_strength",
         "sensor.keys_tx_power",
+        "switch.keys_stops_on_command",
     ]
     assert all(e.disabled_by is None for e in entries)
 
@@ -158,6 +159,7 @@ async def test_setup_creates_every_entity_without_connecting(
     assert hass.states.get("device_tracker.keys").state == "not_home"
     assert hass.states.get("event.keys_button").state == STATE_UNKNOWN
     assert hass.states.get("number.keys_ring_duration").state == "5"
+    assert hass.states.get("switch.keys_stops_on_command").state == "on"
 
     coordinator = coordinator_of(entry)
     assert coordinator.address == TAG_ADDRESS
@@ -206,6 +208,7 @@ async def test_entity_metadata(hass: HomeAssistant, tag: FakeTag) -> None:
 
     registry = er.async_get(hass)
     assert registry.async_get("number.keys_ring_duration").entity_category == "config"
+    assert registry.async_get("switch.keys_stops_on_command").entity_category == "config"
     for diagnostic in (
         "button.keys_refresh_telemetry",
         "sensor.keys_signal_strength",
@@ -636,7 +639,7 @@ async def test_ring_duration_number_is_bounded_and_drives_auto_stop(
 
     await hass.async_block_till_done(wait_background_tasks=True)  # ~1 s of real time
     assert tag.ring_payloads == [RING_START_PAYLOAD, RING_STOP_PAYLOAD]
-    assert tag.connections == tag.disconnects == 2
+    assert tag.connections == tag.disconnects == 1  # the ring's own connection
     assert coordinator_of(entry)._auto_stop_task is None
 
 
@@ -730,7 +733,7 @@ async def test_answered_ring_survives_a_telemetry_read_that_times_out(
     """The tag said it is ringing; a read that outlasts the session is not an error."""
     entry = await setup_tag_in_range(hass, tag)
     coordinator = coordinator_of(entry)
-    coordinator.async_set_ring_duration(30)
+    coordinator.async_set_ring_duration(0)
     tag.read_delay = 5.0
     with patch(
         "custom_components.eufy_smarttrack_ble.coordinator.GATT_SESSION_TIMEOUT_SECONDS", 0.5
@@ -742,9 +745,6 @@ async def test_answered_ring_survives_a_telemetry_read_that_times_out(
     assert tag.ops[-1] == ("disconnect",)
     ring = hass.states.get("button.keys_ring_tag").attributes
     assert ring["ringing"] is True and ring["stop_failed"] is False
-    assert ring["ring_ends"] is not None
-    pending = coordinator._auto_stop_task
-    assert pending is not None and not pending.done()
 
 
 async def test_ring_given_up_on_after_the_frame_went_out_is_still_stopped(

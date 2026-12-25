@@ -135,6 +135,11 @@ class FakeTag:
         self.ops: list[tuple[Any, ...]] = []
         self.connect_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.connect_error: Exception | None = None
+        # Set to hold a connection attempt until the event is set.
+        self.connect_gate: asyncio.Event | None = None
+        self.connect_started = asyncio.Event()
+        # Every client handed out, newest last.
+        self.clients: list[FakeClient] = []
         # Raised by the write of a ring frame, after the frame is recorded.
         self.ring_write_error: Exception | None = None
         self.answer_connect = True
@@ -180,6 +185,7 @@ class FakeClient:
         self._tag = tag
         self._notify: Callable[[Any, bytearray], None] | None = None
         self.is_connected = True
+        tag.clients.append(self)
 
     async def read_gatt_char(self, uuid: str) -> bytearray:
         self._tag.ops.append(("read", str(uuid)))
@@ -201,6 +207,8 @@ class FakeClient:
 
     async def write_gatt_char(self, uuid: str, data: bytes, response: bool = False) -> None:
         self._tag.ops.append(("write", str(uuid), bytes(data), response))
+        if not self.is_connected:
+            raise BleakError("not connected")
         frame = parse_frame(bytes(data))
         if frame.cmd == CMD_RING:
             self._tag.ring_written.set()
@@ -210,6 +218,10 @@ class FakeClient:
             raise self._tag.ring_write_error
         elif frame.cmd == CMD_RING and self._tag.answer_ring:
             self._indicate(build_frame(reply_cmd(CMD_RING), RING_REPLY_PAYLOAD))
+
+    def acknowledge_ring(self) -> None:
+        """Send a ring or stop acknowledgement outside of any command."""
+        self._indicate(build_frame(reply_cmd(CMD_RING), RING_REPLY_PAYLOAD))
 
     def _indicate(self, raw: bytes) -> None:
         handler = self._notify
@@ -230,6 +242,9 @@ def patch_connection(tag: FakeTag) -> Any:
 
     async def _establish(*args: Any, **kwargs: Any) -> FakeClient:
         tag.connect_calls.append((args, kwargs))
+        tag.connect_started.set()
+        if tag.connect_gate is not None:
+            await tag.connect_gate.wait()
         if tag.connect_error is not None:
             raise tag.connect_error
         tag.ops.append(("connect",))

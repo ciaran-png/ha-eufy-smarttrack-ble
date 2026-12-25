@@ -45,6 +45,8 @@ DISCONNECT_TIMEOUT_SECONDS = 5.0
 MIN_RING_DURATION = 0
 MAX_RING_DURATION = 30
 DEFAULT_RING_DURATION = 5
+# How long the tag's built-in cycle lasts when nothing stops it (measured, about).
+RING_CYCLE_SECONDS = 60
 
 EVENT_DOUBLE_PRESS = "double_press"
 

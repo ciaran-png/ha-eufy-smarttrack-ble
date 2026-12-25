@@ -79,10 +79,12 @@ class SmartTrackButton(SmartTrackEntity, ButtonEntity):
         """On Ring Tag: Home Assistant's record of the last ring it sent.
 
         The tag does not report whether it is ringing. ``ringing`` is True
-        from the tag's answer to the ring command until its answer to a stop.
-        ``ring_ends`` is when the automatic stop is due, None when the ring
-        has no automatic stop. ``stop_failed`` is True when the automatic
-        stop got no answer, so the tag may still be ringing.
+        from the tag's answer to the ring command until its answer to a stop,
+        or for about a minute, the tag's own cycle, when no automatic stop
+        follows. ``ring_ends`` is when the automatic stop is due, None when
+        the ring has none. ``stop_failed`` is True when the stop got no
+        answer, so the tag may still be ringing. ``stops_on_command`` repeats
+        the switch of that name.
         """
         if self.entity_description.key != "ring":
             return None
@@ -92,4 +94,5 @@ class SmartTrackButton(SmartTrackEntity, ButtonEntity):
             "ring_started": state.ring_started.isoformat() if state.ring_started else None,
             "ring_ends": state.ring_ends.isoformat() if state.ring_ends else None,
             "stop_failed": state.ring_stop_failed,
+            "stops_on_command": state.stops_on_command,
         }

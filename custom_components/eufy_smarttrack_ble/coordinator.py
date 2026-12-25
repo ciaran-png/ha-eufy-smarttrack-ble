@@ -884,6 +884,9 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
         if what == "stop":
             # The last word on it: the setting may have changed while connecting.
             self._raise_if_not_stoppable()
+        else:
+            # Unloaded during the handshake: nothing would stop this ring.
+            self._raise_if_stopping()
         # Ring and stop are answered alike. A reply that is here before the
         # command goes out belongs to an earlier one.
         while not link.replies.empty():
@@ -968,6 +971,7 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             # The automatic stop is on its way. Starting over would only lose
             # the connection it has or is making.
             await asyncio.wait([task])
+            self._raise_if_not_stoppable()
             if not task.cancelled() and task.exception() is None:
                 if self.state.ring_stop_failed:
                     raise HomeAssistantError(
@@ -986,12 +990,10 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 self._schedule_auto_stop(1)
             raise
         except HomeAssistantError:
-            if self.state.ring_started is not None and self.state.stops_on_command:
+            if self.state.ring_started is not None:
                 # The automatic stop is cancelled and the stop got no answer:
                 # the tag may still be ringing, so say that instead of a countdown.
-                self.state.ring_stop_failed = True
-                if not self._stopping:
-                    self.async_update_listeners()
+                self._record_failed_stop()
             raise
         # A ring that was still connecting has scheduled its own stop meanwhile.
         self._cancel_auto_stop()
@@ -1004,6 +1006,15 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                 translation_key="cannot_stop",
                 translation_placeholders={"name": self.state.name},
             )
+
+    @callback
+    def _record_failed_stop(self) -> None:
+        """Say that the tag may still be ringing, unless no stop is expected of it."""
+        if not self.state.stops_on_command:
+            return
+        self.state.ring_stop_failed = True
+        if not self._stopping:
+            self.async_update_listeners()
 
     @callback
     def _clear_ring(self) -> None:
@@ -1066,7 +1077,10 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             self.state.ring_stop_failed = False
             started = self.state.ring_started
             cycle = timedelta(seconds=RING_CYCLE_SECONDS)
-            if started is not None and dt_util.utcnow() - started >= cycle:
+            # No timer left means that the cycle is over, whatever the clock says.
+            if self._unsub_ring_cycle is None or (
+                started is not None and dt_util.utcnow() - started >= cycle
+            ):
                 self._clear_ring()
         self._schedule_save(1.0)
         self.async_update_listeners()
@@ -1097,24 +1111,31 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             try:
                 await self._async_gatt_session(RING_STOP_PAYLOAD)
             except HomeAssistantError:
+                self._raise_if_cancelled()
                 if not self._stopping:
                     await asyncio.sleep(1.0)
                     await self._async_gatt_session(RING_STOP_PAYLOAD)
             self._clear_ring()
         except HomeAssistantError as err:
+            self._raise_if_cancelled()
             _LOGGER.warning(
                 "Could not stop the ring on %s automatically: %s", self.state.name, err
             )
             # The stop got no answer: the tag may still be ringing. Say so
             # rather than going back to Find it as if it had stopped.
-            self.state.ring_stop_failed = True
-            if not self._stopping:
-                self.async_update_listeners()
+            self._record_failed_stop()
         finally:
             if self._auto_stop_task is asyncio.current_task():
                 self._auto_stop_task = None
                 self._auto_stop_due = False
                 await self._async_close_link()
+
+    @staticmethod
+    def _raise_if_cancelled() -> None:
+        """Raise the cancel that a session held back while it closed its link."""
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            raise asyncio.CancelledError
 
     async def _async_read_held_telemetry(self, budget: float) -> None:
         """Read the battery on a ring's open link, after the ring call has returned."""

@@ -26,10 +26,19 @@ from custom_components.eufy_smarttrack_ble.protocol import (
     RING_START_PAYLOAD,
     RING_STOP_PAYLOAD,
     UUID_CHAR_BATTERY,
+    build_frame,
     parse_frame,
+    reply_cmd,
 )
 
-from .common import TAG_ADDRESS, FakeClient, FakeTag, idle_advert, inject
+from .common import (
+    CONNECT_REPLY_PAYLOAD,
+    TAG_ADDRESS,
+    FakeClient,
+    FakeTag,
+    idle_advert,
+    inject,
+)
 from .test_coordinator_and_entities import (
     FAST_READS,
     coordinator_of,
@@ -352,6 +361,23 @@ async def test_unload_while_connecting_does_not_ring(hass: HomeAssistant, tag: F
     assert tag.ring_payloads == [] and tag.connections == tag.disconnects == 1
 
 
+async def test_unload_during_the_handshake_does_not_ring(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """Connected and CONNECT sent, but the ring frame is not out yet."""
+    entry = await setup_tag_in_range(hass, tag)
+    tag.answer_connect = False
+    ring = hass.async_create_task(coordinator_of(entry).async_ring(30))
+    async with asyncio.timeout(5):
+        while not tag.writes:
+            await asyncio.sleep(0)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    tag.clients[-1]._indicate(build_frame(reply_cmd(CMD_CONNECT), CONNECT_REPLY_PAYLOAD))
+    with pytest.raises(HomeAssistantError, match="stopping the tag"):
+        await ring
+    assert tag.ring_payloads == [] and tag.connections == tag.disconnects == 1
+
+
 async def test_unload_while_the_ring_waits_for_its_answer(
     hass: HomeAssistant, tag: FakeTag
 ) -> None:
@@ -539,6 +565,62 @@ async def test_switch_turned_off_clears_a_failed_stop(hass: HomeAssistant, tag: 
     await pass_time(hass, 61)
     assert ring_attrs(hass)["stop_failed"] is True  # not known to have ended
     coordinator.state.ring_started -= timedelta(seconds=61)
+    await set_switch(hass, False)
+    assert ring_attrs(hass)["stop_failed"] is False and ring_attrs(hass)["ringing"] is False
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+@pytest.mark.parametrize("pressed", [False, True], ids=["automatic", "stop pressed too"])
+async def test_switch_turned_off_while_a_failed_stop_disconnects(
+    hass: HomeAssistant, tag: FakeTag, attempt: int, pressed: bool
+) -> None:
+    """A stop that failed just before the switch went off leaves no trace of it."""
+    coordinator = await ringing(hass, tag, 1)
+    tag.clients[-1].is_connected = False  # the automatic stop connects again
+    tag.answer_ring = False
+    disconnecting, gate = asyncio.Event(), asyncio.Event()
+    disconnect = FakeClient.disconnect
+
+    async def slow(client: FakeClient) -> None:
+        if client is tag.clients[-1] and tag.connections == 1 + attempt:
+            disconnecting.set()
+            await gate.wait()
+        await disconnect(client)
+
+    with (
+        patch.object(FakeClient, "disconnect", slow),
+        patch(f"{COORDINATOR}.REPLY_TIMEOUT_SECONDS", 0.05),
+    ):
+        automatic = coordinator._auto_stop_task
+        await started(disconnecting)
+        calls = [automatic]
+        if pressed:
+            calls.append(hass.async_create_task(coordinator.async_stop_ring()))
+            await asyncio.sleep(0)
+        await set_switch(hass, False)
+        gate.set()
+        results = await asyncio.gather(*calls, return_exceptions=True)
+
+    assert isinstance(results[0], asyncio.CancelledError)
+    if pressed:  # not reported as a stop that the tag accepted
+        assert isinstance(results[1], ServiceValidationError)
+    assert tag.connections == 1 + attempt  # not another try
+    assert tag.ring_payloads == [START] + [STOP] * attempt
+    assert ring_attrs(hass)["stop_failed"] is False
+    await pass_time(hass, 61)
+    assert ring_attrs(hass)["ringing"] is False and ring_attrs(hass)["stop_failed"] is False
+
+
+async def test_switch_turned_off_clears_a_failed_stop_after_the_clock_went_back(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    coordinator = await ringing(hass, tag)
+    tag.answer_ring = False
+    with patch(f"{COORDINATOR}.REPLY_TIMEOUT_SECONDS", 0.05), pytest.raises(HomeAssistantError):
+        await coordinator.async_stop_ring()
+    await pass_time(hass, 61)
+    assert ring_attrs(hass)["stop_failed"] is True
+    coordinator.state.ring_started += timedelta(hours=1)  # set back by an hour since
     await set_switch(hass, False)
     assert ring_attrs(hass)["stop_failed"] is False and ring_attrs(hass)["ringing"] is False
 

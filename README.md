@@ -290,7 +290,7 @@ Some tags answer the stop command and chime on. Home Assistant only knows that t
 
 On releases up to 0.2.5, which do not have that switch, set **Ring Duration** to 0 and do not press Stop. That has the same effect.
 
-Do not keep pressing Stop on such a tag: the stop command can start the chime again. This was heard on one of the two tags tested, both on firmware `2.6.4`. The tag that had been set up in the vendor app went quiet on the stop command. The one added to Home Assistant without the app acknowledged it and rang for about another minute. [Issue #1](https://github.com/ciaran-png/ha-eufy-smarttrack-ble/issues/1) describes a tag never linked to the app that does not stop either. That is a correlation in very few tags. It does not show that setting the tag up in the app is what makes the difference.
+Do not keep pressing Stop on such a tag: the stop command can start the chime again. This was heard on one of the two tags tested, both on firmware `2.6.4`. The tag that had been set up in the vendor app went quiet on the stop command. The one added to Home Assistant without the app acknowledged it and started to ring for about a minute. [Issue #1](https://github.com/ciaran-png/ha-eufy-smarttrack-ble/issues/1) describes a tag never linked to the app that does not stop either. That is a correlation in very few tags. It does not show that setting the tag up in the app is what makes the difference.
 
 ### Debug log
 

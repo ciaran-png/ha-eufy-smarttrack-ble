@@ -173,7 +173,6 @@ class SmartTrackConfigFlow(ConfigFlow, domain=DOMAIN):
             await self._async_learn_name(0)
             return await self._async_ask_card_or_create()
         await self._async_learn_name(0)
-        self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
             description_placeholders={"name": self._title},

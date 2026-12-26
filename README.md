@@ -116,6 +116,8 @@ Two details make it dependable:
 
 Once the integration is in the HACS default list, the search finds it. Until then, add it as a custom repository first: open **HACS → ⋮ → Custom repositories**, add `https://github.com/ciaran-png/ha-eufy-smarttrack-ble` with type **Integration**, then search for it as in step 1.
 
+On Home Assistant 2026.11 and newer the built-in Marketplace takes the place of HACS. The button above opens this repository there too, or go to **Settings > Marketplace**, choose **Add from link** and paste the address above. Adding a repository this way needs the Marketplace to be connected to GitHub.
+
 **Manual**
 
 Copy `custom_components/eufy_smarttrack_ble` into your Home Assistant `config/custom_components/` folder and restart.
@@ -189,6 +191,8 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.keys_button
+        not_from: unavailable
+        not_to: unavailable
     conditions:
       - condition: template
         value_template: "{{ trigger.to_state.attributes.event_type == 'double_press' }}"
@@ -198,6 +202,8 @@ automation:
           entity_id: light.hallway
 ```
 
+The two `unavailable` lines keep the automation from running when the integration is reloaded or updated.
+
 ### Double-tap the tag to find your phone
 
 ```yaml
@@ -206,6 +212,8 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.keys_button
+        not_from: unavailable
+        not_to: unavailable
     actions:
       - action: notify.mobile_app_my_phone
         data:
@@ -219,13 +227,16 @@ automation:
 
 ### Remind me if I leave without my keys
 
+The tag counts as home for 15 minutes after it was last heard, so this checks 20 minutes after you left. Checked any sooner, the keys would look left behind every time.
+
 ```yaml
 automation:
   - alias: "Left home without keys"
     triggers:
-      - trigger: state
-        entity_id: person.me
-        from: "home"
+      - trigger: template
+        value_template: >-
+          {{ states('person.me') not in ['home', 'unknown', 'unavailable'] }}
+        for: "00:20:00"
     conditions:
       - condition: state
         entity_id: device_tracker.keys

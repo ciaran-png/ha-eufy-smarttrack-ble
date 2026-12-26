@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Removing the last tag now also removes the card from the dashboard resources when another tag is ignored. The ignored tag kept it there before.
+- README: the button examples no longer run when the integration is reloaded or updated, and the "left without my keys" example waits until the keys can count as away. Before, it reported the keys as left behind every time.
+- README: how to add the repository in the Marketplace, on Home Assistant 2026.11 and newer.
+
+Checked with the test suite only, not on a tag.
+
 ## 0.3.0, 2026-12-25
 
 - The ring keeps its connection open and the stop is sent on it, so a ring ends close to its Ring Duration. Before, the stop needed a second connection: a 5 second ring was measured at about 21 seconds. **Stop** uses the open connection too, at once. If the connection was lost or the stop gets no answer, Home Assistant connects again as before. Pressing **Find it** during a ring starts the time over.

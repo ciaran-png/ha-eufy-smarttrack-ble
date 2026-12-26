@@ -84,9 +84,14 @@ async def async_register_card(hass: HomeAssistant) -> None:
 
 
 async def async_unregister_card(hass: HomeAssistant, removed_entry_id: str) -> None:
-    """Remove the card resource when the last tag is removed."""
+    """Remove the card resource when the last tag is removed.
+
+    Ignored tags do not count: they never added the resource.
+    """
     others = [
-        e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != removed_entry_id
+        e
+        for e in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if e.entry_id != removed_entry_id
     ]
     if not others and hass.data.get(_REGISTERED) != "extra":
         await async_remove_resource(hass, CARD_URL)

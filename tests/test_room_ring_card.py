@@ -303,7 +303,7 @@ class _Resources:
         self.items = [i for i in self.items if i["id"] != item_id]
 
 
-def _fake_hass(mode: str, resources: _Resources | None = None):
+def _fake_hass(mode: str, resources: _Resources | None = None, entries: tuple = ()):
     async def run(func, *args):
         return func(*args)
 
@@ -311,7 +311,11 @@ def _fake_hass(mode: str, resources: _Resources | None = None):
         data={card_setup.LOVELACE: types.SimpleNamespace(resource_mode=mode, resources=resources or _Resources())},
         http=types.SimpleNamespace(async_register_static_paths=AsyncMock()),
         async_add_executor_job=run,
-        config_entries=types.SimpleNamespace(async_entries=lambda _domain: []),
+        config_entries=types.SimpleNamespace(
+            async_entries=lambda _domain, include_ignore=True: [
+                e for e in entries if include_ignore or e.source != "ignore"
+            ]
+        ),
     )
     return hass
 
@@ -331,6 +335,18 @@ async def test_card_becomes_one_resource_with_a_cache_buster() -> None:
 
     await frontend.async_unregister_card(hass, "last-entry")
     assert [i["url"] for i in hass.data[card_setup.LOVELACE].resources.items] == ["/other.js"]
+
+
+async def test_an_ignored_tag_does_not_keep_the_resource() -> None:
+    ignored = types.SimpleNamespace(entry_id="ignored", source="ignore")
+    real = types.SimpleNamespace(entry_id="real", source="bluetooth")
+    hass = _fake_hass("storage", entries=(ignored, real))
+    resources = hass.data[card_setup.LOVELACE].resources
+    await frontend.async_register_card(hass)
+    await frontend.async_unregister_card(hass, "another-tag")
+    assert len(resources.items) == 1  # one tag is still added
+    await frontend.async_unregister_card(hass, "real")
+    assert resources.items == []
 
 
 async def test_yaml_resources_fall_back_to_the_module_hook() -> None:

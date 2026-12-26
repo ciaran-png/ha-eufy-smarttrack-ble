@@ -17,14 +17,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.eufy_smarttrack_ble import card_setup, frontend
 from custom_components.eufy_smarttrack_ble.coordinator import scanner_room_name
 from custom_components.eufy_smarttrack_ble.models import SmartTrackState
 from custom_components.eufy_smarttrack_ble.protocol import RING_STOP_PAYLOAD
 
-from .common import SCANNER_SOURCE, FakeTag, idle_advert, inject
+from .common import SCANNER_SOURCE, FakeTag, MockConfigEntry, idle_advert, inject
 from .test_coordinator_and_entities import coordinator_of, press, setup_tag_in_range
 
 pytestmark = pytest.mark.usefixtures("bt")

@@ -9,6 +9,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.setup import async_setup_component
 import pytest
 
 from custom_components.eufy_smarttrack_ble import config_flow
@@ -143,10 +144,12 @@ async def test_dashboards_are_untouched_until_a_tag_is_added(
 async def test_ignoring_a_tag_adds_no_dashboard_resource(
     hass: HomeAssistant, tag: FakeTag
 ) -> None:
-    """Ignore on the Discovered card loads the integration but adds no resource.
+    """Ignore on the Discovered card adds no resource, loaded or not.
 
-    Home Assistant runs async_setup for an ignored entry and never calls
-    async_remove_entry for one, so the card must wait for a real tag.
+    Before 2026.12 Home Assistant runs async_setup for an ignored entry. Since
+    then it does so only once something else loads the integration, as here.
+    It never calls async_remove_entry for one, so the card must wait for a
+    real tag.
     """
     from custom_components.eufy_smarttrack_ble import frontend  # noqa: PLC0415
 
@@ -157,6 +160,9 @@ async def test_ignoring_a_tag_adds_no_dashboard_resource(
             data={"unique_id": TAG_ADDRESS, "title": "Keys"},
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        register.assert_not_awaited()
+        assert await async_setup_component(hass, DOMAIN, {})
         await hass.async_block_till_done()
         assert DOMAIN in hass.config.components
         register.assert_not_awaited()

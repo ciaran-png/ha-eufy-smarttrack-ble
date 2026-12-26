@@ -23,10 +23,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.eufy_smarttrack_ble.const import (
     BUTTON_POLL_INTERVAL_SECONDS,
@@ -60,6 +56,8 @@ from .common import (
     TAG_BUTTON_ADDRESS,
     TAG_LOCAL_NAME,
     FakeTag,
+    MockConfigEntry,
+    async_fire_time_changed,
     button_advert,
     idle_advert,
     inject,

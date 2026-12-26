@@ -12,7 +12,6 @@ from bleak.exc import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.eufy_smarttrack_ble.const import DOMAIN
 from custom_components.eufy_smarttrack_ble.protocol import (
@@ -31,6 +30,18 @@ from custom_components.eufy_smarttrack_ble.protocol import (
     parse_frame,
     reply_cmd,
 )
+
+try:
+    # Home Assistant's own test helpers, published from 2026.11 on.
+    from pytest_homeassistant.common import (
+        MockConfigEntry as MockConfigEntry,
+        async_fire_time_changed as async_fire_time_changed,
+    )
+except ModuleNotFoundError:
+    from pytest_homeassistant_custom_component.common import (
+        MockConfigEntry as MockConfigEntry,
+        async_fire_time_changed as async_fire_time_changed,
+    )
 
 # Synthetic addresses only. The button address is base + 1 on each low byte,
 # and the 0xFF low byte wraps to 0x00 without carrying.

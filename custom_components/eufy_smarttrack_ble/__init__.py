@@ -39,7 +39,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the domain services once.
 
     The card is registered from async_setup_entry, not here: an ignored tag
-    also runs async_setup, and it must not touch the dashboard resources.
+    also runs async_setup before Home Assistant 2026.12, and it must not touch
+    the dashboard resources.
     """
     async_register_services(hass)
     return True

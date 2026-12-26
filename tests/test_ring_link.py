@@ -16,7 +16,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.eufy_smarttrack_ble import coordinator as coordinator_module
 from custom_components.eufy_smarttrack_ble.const import DOMAIN
@@ -36,6 +35,7 @@ from .common import (
     TAG_ADDRESS,
     FakeClient,
     FakeTag,
+    async_fire_time_changed,
     idle_advert,
     inject,
 )

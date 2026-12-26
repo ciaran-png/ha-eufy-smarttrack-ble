@@ -1,0 +1,6 @@
+# Test harness for the current Home Assistant, pinned: Home Assistant 2026.12.3.
+# Needs its own virtual environment. It cannot be installed next to
+# requirements_test.txt, whose package supplies the same fixtures.
+# The Bluetooth stack pins are installed afterwards, as in requirements_test.txt.
+# Raise the pin by hand to test against a newer Home Assistant.
+pytest-homeassistant==2026.12.3

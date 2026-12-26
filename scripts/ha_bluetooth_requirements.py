@@ -4,7 +4,7 @@
 The test suite runs Home Assistant's real ``bluetooth`` component, whose
 dependencies are pinned per Home Assistant release and are not installed with
 the core package. Reading them from the installed manifests keeps CI in step
-with whatever release pytest-homeassistant-custom-component brought in:
+with whatever release the test harness brought in:
 
     pip install $(python scripts/ha_bluetooth_requirements.py)
 """

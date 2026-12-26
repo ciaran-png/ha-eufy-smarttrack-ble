@@ -29,6 +29,21 @@ jobs:
       - name: Run no-secrets & metadata audit
         run: python3 scripts/audit_no_secrets.py
 
+  tests-current-home-assistant:
+    name: Tests on the current Home Assistant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant test harness
+        run: pip install -r requirements_test_current.txt
+      - name: Install the Bluetooth stack pinned by that Home Assistant release
+        run: pip install $(python scripts/ha_bluetooth_requirements.py)
+      - name: Run unit and integration tests
+        run: pytest -v
+
   hassfest:
     name: Hassfest
     runs-on: ubuntu-latest

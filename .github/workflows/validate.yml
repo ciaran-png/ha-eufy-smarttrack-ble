@@ -39,8 +39,6 @@ jobs:
           python-version: "3.14"
       - name: Install Home Assistant test harness
         run: pip install -r requirements_test_current.txt
-      - name: Install the Bluetooth stack pinned by that Home Assistant release
-        run: pip install $(python scripts/ha_bluetooth_requirements.py)
       - name: Run unit and integration tests
         run: pytest -v
 

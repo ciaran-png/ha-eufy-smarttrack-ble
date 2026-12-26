@@ -428,6 +428,42 @@ async def test_cancelled_stop_leaves_no_link_behind(hass: HomeAssistant, tag: Fa
     assert tag.connections == tag.disconnects == 1 and coordinator._link is None
 
 
+async def test_cancelled_stop_after_a_lost_link_still_stops_the_ring(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    """Stop took the place of the automatic stop and is given up on while it connects."""
+    coordinator = await ringing(hass, tag)
+    tag.clients[-1].is_connected = False
+    tag.connect_gate = asyncio.Event()
+    tag.connect_started.clear()
+    stop = hass.async_create_task(coordinator.async_stop_ring())
+    await started(tag.connect_started)
+    stop.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stop
+    tag.connect_gate.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert tag.ring_payloads == [START, STOP]
+    assert ring_attrs(hass)["ringing"] is False
+    assert coordinator._link is None and coordinator._auto_stop_task is None
+
+
+async def test_cancelled_stop_adds_no_stop_to_a_ring_that_had_none(
+    hass: HomeAssistant, tag: FakeTag
+) -> None:
+    coordinator = coordinator_of(await setup_tag_in_range(hass, tag))
+    await coordinator.async_ring(0)
+    tag.connect_gate = asyncio.Event()
+    tag.connect_started.clear()
+    stop = hass.async_create_task(coordinator.async_stop_ring())
+    await started(tag.connect_started)
+    stop.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stop
+    assert coordinator._auto_stop_task is None
+    assert tag.ring_payloads == [START]
+
+
 # --- Telemetry during a hold -----------------------------------------------------------
 
 

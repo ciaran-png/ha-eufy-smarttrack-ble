@@ -980,13 +980,16 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
                         translation_placeholders={"name": self.state.name},
                     )
                 return
+        pending = self._auto_stop_task
+        had_auto_stop = pending is not None and not pending.done()
         self._cancel_auto_stop()
         try:
             await self._async_gatt_session(RING_STOP_PAYLOAD)
         except asyncio.CancelledError:
-            if self._link is not None and self._auto_stop_task is None:
-                # Given up on before it was sent, with the ring's link still
-                # open. Let the automatic stop send it and close the link.
+            if (had_auto_stop or self._link is not None) and self._auto_stop_task is None:
+                # Given up on before the tag answered, and the automatic stop
+                # was dropped for it. Let that one stop the ring after all, and
+                # close the link if the ring's is still open.
                 self._schedule_auto_stop(1)
             raise
         except HomeAssistantError:

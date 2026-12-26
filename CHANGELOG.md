@@ -5,6 +5,7 @@
 - Removing the last tag now also removes the card from the dashboard resources when another tag is ignored. The ignored tag kept it there before.
 - README: the button examples no longer run when the integration is reloaded or updated, and the "left without my keys" example waits until the keys can count as away. Before, it reported the keys as left behind every time.
 - README: how to add the repository in the Marketplace, on Home Assistant 2026.11 and newer.
+- Stop: when the ring's connection was lost and the caller gives up on Stop while it connects again, for example an automation that is restarted, the ring still gets its automatic stop. Before, it was dropped and the tag rang to the end of its own cycle.
 
 Checked with the test suite only, not on a tag.
 

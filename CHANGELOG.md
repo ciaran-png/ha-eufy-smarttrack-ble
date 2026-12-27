@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1, 2026-12-26
 
 - Removing the last tag now also removes the card from the dashboard resources when another tag is ignored. The ignored tag kept it there before.
 - README: the button examples no longer run when the integration is reloaded or updated, and the "left without my keys" example waits until the keys can count as away. Before, it reported the keys as left behind every time.

@@ -1,6 +1,9 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# respx loads httpx as a pytest plugin, before Home Assistant has put its own
+# httpx in place, and the test run then stops at start-up. Nothing here uses respx.
+addopts = "-p no:respx"
 testpaths = ["tests"]
 pythonpath = ["."]
 

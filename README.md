@@ -107,16 +107,16 @@ Two details make it dependable:
 
 ### 1. Install
 
-**HACS (recommended)**
+**Marketplace or HACS (recommended)**
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-eufy-smarttrack-ble&category=integration)
 
+On Home Assistant 2026.11 and newer: go to **Settings > Marketplace** and search for **eufy SmartTrack BLE**, or click the button above. Open it and choose **Install**.
+
+On earlier versions, with HACS:
+
 1. Open **HACS** and search for **eufy SmartTrack BLE**, or click the button above. Open it, then **Download**.
 2. Restart Home Assistant.
-
-Once the integration is in the HACS default list, the search finds it. Until then, add it as a custom repository first: open **HACS → ⋮ → Custom repositories**, add `https://github.com/ciaran-png/ha-eufy-smarttrack-ble` with type **Integration**, then search for it as in step 1.
-
-On Home Assistant 2026.11 and newer the built-in Marketplace takes the place of HACS. The button above opens this repository there too, or go to **Settings > Marketplace**, choose **Add from link** and paste the address above. Adding a repository this way needs the Marketplace to be connected to GitHub.
 
 **Manual**
 

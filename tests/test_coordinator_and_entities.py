@@ -21,7 +21,9 @@ from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 import pytest
 
 from custom_components.eufy_smarttrack_ble.const import (
@@ -994,6 +996,18 @@ async def test_reload_in_the_middle_of_a_burst_does_not_count_it_twice(
 
 
 # --- Persistence ----------------------------------------------------------
+
+
+async def test_unload_when_the_storage_cannot_be_written(
+    hass: HomeAssistant, tag: FakeTag, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Home Assistant 2027.1 raises a failed direct save. Earlier releases only log it."""
+    entry = await setup_tag_in_range(hass, tag)
+    no_space = WriteError("No space left on device")
+    with patch.object(Store, "_async_write_data", side_effect=no_space):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert "No space left on device" in caplog.text
 
 
 async def test_store_persists_across_reload(

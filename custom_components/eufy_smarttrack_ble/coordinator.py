@@ -26,6 +26,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from .const import (
     BUTTON_POLL_INTERVAL_SECONDS,
@@ -374,7 +375,11 @@ class SmartTrackCoordinator(DataUpdateCoordinator[SmartTrackState]):
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         if not was_stopping:
-            await self._store.async_save(self.state.to_store())
+            try:
+                await self._store.async_save(self.state.to_store())
+            except WriteError as err:
+                # Raised from Home Assistant 2027.1 on. The entry must unload all the same.
+                _LOGGER.error("Could not save the state of %s: %s", self.entry.title, err)
 
     @callback
     def _schedule_save(self, delay: float = 30.0) -> None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2, 2026-12-31
+
+- When Home Assistant can't write to its storage folder, a tag can still be reloaded, disabled and removed without a restart. Home Assistant 2027.1 raises this error; earlier releases only log it.
+- README: the integration is in the store now, the search finds it.
+- The tests also pass on the beta of Home Assistant 2027.1. Not run on a tag.
+
 ## 0.3.1, 2026-12-26
 
 - Removing the last tag now also removes the card from the dashboard resources when another tag is ignored. The ignored tag kept it there before.
